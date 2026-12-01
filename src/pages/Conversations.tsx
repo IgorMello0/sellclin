@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
   Bot, Check, ClipboardList, ChevronDown, Clock3, Download, Image as ImageIcon, Inbox, Loader2, MessageCircle, Mic, Pause,
-  Maximize2, Paperclip, Phone, Plus, RefreshCcw, Search, Send, Smile,
+  Maximize2, Paperclip, Pencil, Phone, Plus, RefreshCcw, Search, Send, Smile,
   Settings2, StickyNote, Tag, Trash2, User, X, Play,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { aiAgentsApi, campaignsApi, conversationsApi, whatsappTemplatesApi } from '@/lib/api';
+import { aiAgentsApi, campaignsApi, conversationsApi, leadsApi, whatsappTemplatesApi } from '@/lib/api';
 import { validateMediaUpload } from '@/lib/media-upload';
 import type { WhatsAppTemplate } from '@/components/whatsapp/TemplateCatalog';
 import { ChatTemplatePreview } from '@/components/whatsapp/ChatTemplatePreview';
@@ -29,7 +29,8 @@ type Message = {
   origin?: string | null;
   rawJson?: {
     mediaUrl?: string;
-    mediaType?: 'image' | 'video' | 'audio';
+    mediaType?: 'image' | 'video' | 'audio' | 'document';
+    mediaState?: 'pending' | 'ready' | 'failed';
     providerMediaType?: string;
     isSticker?: boolean;
   } | null;
@@ -407,6 +408,8 @@ const Conversations = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<ConversationWorkspace>({ labels: [], professionals: [], users: [] });
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [leadEdit, setLeadEdit] = useState<{ id: number; name: string; phone: string } | null>(null);
+  const [savingLead, setSavingLead] = useState(false);
   const [labelManagementOpen, setLabelManagementOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [notes, setNotes] = useState<ConversationNote[]>([]);
@@ -418,7 +421,9 @@ const Conversations = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordingLevels, setRecordingLevels] = useState<number[]>([]);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesViewportRef = useRef<HTMLDivElement>(null);
+  const messagesContentRef = useRef<HTMLDivElement>(null);
+  const followLatestMessage = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const conversationsRequestVersion = useRef(0);
   const hasLoadedConversations = useRef(false);
@@ -442,6 +447,7 @@ const Conversations = () => {
         search: debouncedSearchTerm,
         page: conversationPage,
         pageSize: conversationPageSize,
+        summary: true,
       });
       if (!response.success) throw new Error(response.error?.message || 'Nao foi possivel carregar as conversas.');
       if (requestVersion !== conversationsRequestVersion.current) return;
@@ -449,21 +455,23 @@ const Conversations = () => {
         ...conversation,
         mensagens: [...(conversation.mensagens || [])].sort((a, b) => messageDate(a).getTime() - messageDate(b).getTime()),
       }));
-      if (requestedConversationId && !items.some((item) => item.id === requestedConversationId)) {
-        const requestedResponse = await conversationsApi.getById(requestedConversationId);
+      const detailId = selectedId && items.some(item => item.id === selectedId) ? selectedId : requestedConversationId;
+      if (detailId) {
+        const requestedResponse = await conversationsApi.getById(detailId);
         if (requestVersion !== conversationsRequestVersion.current) return;
         if (requestedResponse.success && requestedResponse.data) {
           const requested = requestedResponse.data as Conversation;
-          items = [{
+          const detail = {
             ...requested,
             mensagens: [...(requested.mensagens || [])].sort((a, b) => messageDate(a).getTime() - messageDate(b).getTime()),
-          }, ...items];
+          };
+          items = items.some(item => item.id === detail.id) ? items.map(item => item.id === detail.id ? detail : item) : [detail, ...items];
         }
       }
       items.sort((a, b) => {
-        const aLast = a.mensagens.at(-1)?.createdAt || a.updatedAt || a.startedAt;
-        const bLast = b.mensagens.at(-1)?.createdAt || b.updatedAt || b.startedAt;
-        return new Date(bLast).getTime() - new Date(aLast).getTime();
+        const aLast = a.lastMessageAt || a.mensagens.at(-1)?.createdAt || a.updatedAt || a.startedAt;
+        const bLast = b.lastMessageAt || b.mensagens.at(-1)?.createdAt || b.updatedAt || b.startedAt;
+        return new Date(bLast).getTime() - new Date(aLast).getTime() || b.id - a.id;
       });
       setConversations(items);
       setConversationTotal(response.pagination?.total ?? items.length);
@@ -483,7 +491,7 @@ const Conversations = () => {
         setRefreshing(false);
       }
     }
-  }, [conversationPage, debouncedSearchTerm, filter, labelFilter, requestedConversationId, statusFilter, toast]);
+  }, [conversationPage, debouncedSearchTerm, filter, labelFilter, requestedConversationId, selectedId, statusFilter, toast]);
 
   useEffect(() => {
     setConversationPage(1);
@@ -520,17 +528,63 @@ const Conversations = () => {
   useEffect(() => {
     void loadConversations(hasLoadedConversations.current);
     hasLoadedConversations.current = true;
-    const refreshTimer = window.setInterval(() => {
+    const refreshVisible = () => {
       if (!document.hidden) void loadConversations(true);
-    }, 10000);
-    return () => window.clearInterval(refreshTimer);
+    };
+    const refreshTimer = window.setInterval(refreshVisible, 10000);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      window.clearInterval(refreshTimer);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
   }, [loadConversations]);
 
   const selected = conversations.find((conversation) => conversation.id === selectedId) || null;
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [selectedId, selected?.mensagens.length]);
+  async function saveLeadName() {
+    const name = leadEdit?.name.trim();
+    if (!leadEdit || !name || savingLead) return;
+    const leadId = leadEdit.id;
+    setSavingLead(true);
+    try {
+      const response = await leadsApi.update(leadId, { name });
+      if (!response.success) throw new Error(response.error?.message || 'Não foi possível editar o lead.');
+      setConversations((current) => current.map((conversation) => conversation.lead?.id === leadId
+        ? { ...conversation, lead: { ...conversation.lead, name: response.data?.name ?? name } }
+        : conversation));
+      setLeadEdit(null);
+      toast({ title: 'Nome do lead atualizado' });
+      void loadConversations(true);
+    } catch (error) {
+      toast({ title: 'Erro ao editar lead', description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
+    } finally {
+      setSavingLead(false);
+    }
+  }
+
+  const openConversationId = selected?.id;
+  const latestMessageId = selected?.mensagens.at(-1)?.id;
+
+  useLayoutEffect(() => {
+    const viewport = messagesViewportRef.current;
+    const content = messagesContentRef.current;
+    if (!viewport || !content) return;
+
+    followLatestMessage.current = true;
+    viewport.scrollTop = viewport.scrollHeight;
+
+    const observer = new ResizeObserver(() => {
+      if (followLatestMessage.current) viewport.scrollTop = viewport.scrollHeight;
+    });
+    observer.observe(content);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [openConversationId]);
+
+  useLayoutEffect(() => {
+    const viewport = messagesViewportRef.current;
+    if (viewport && followLatestMessage.current) viewport.scrollTop = viewport.scrollHeight;
+  }, [latestMessageId]);
 
   useEffect(() => {
     if (!selectedId || !selected?.unreadCount) return;
@@ -928,6 +982,7 @@ const Conversations = () => {
               <div className="px-6 py-16 text-center"><Inbox className="mx-auto h-10 w-10 text-slate-300" /><p className="mt-3 text-sm font-bold text-slate-600">Nenhuma conversa real ainda</p><p className="mt-1 text-xs leading-relaxed text-slate-400">Quando uma mensagem chegar pelo webhook, ela aparecera aqui.</p></div>
             ) : filtered.map((conversation) => {
               const name = contactName(conversation);
+              const phone = contactPhone(conversation);
               const lastMessage = conversation.mensagens.at(-1);
               const active = selectedId === conversation.id;
               const serviceWindowOpen = conversation.serviceWindow?.isOpen !== false;
@@ -939,7 +994,9 @@ const Conversations = () => {
                     <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-black ${active ? 'bg-slate-950 text-white' : 'bg-slate-200 text-slate-700'}`}>
                       {contactAvatar(conversation) ? <img src={contactAvatar(conversation)!} alt="" className="h-full w-full object-cover" /> : initials(name)}
                     </div>
-                    <div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-bold text-slate-900">{name}</p><div className="flex items-center gap-1.5"><span className="flex-shrink-0 text-[10px] text-slate-400">{formatRelativeTime(lastMessage?.createdAt || conversation.updatedAt || conversation.startedAt)}</span>{Boolean(conversation.unreadCount) && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-black text-white">{conversation.unreadCount}</span>}</div></div><p className="mt-0.5 truncate text-xs text-slate-500">{lastMessage?.content || 'Conversa iniciada'}</p><div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold"><span className={`h-1.5 w-1.5 rounded-full ${conversation.status === 'RESOLVED' ? 'bg-slate-400' : conversation.status === 'PENDING' ? 'bg-amber-500' : 'bg-sky-500'}`} /><span className={statusClass}>{statusLabel}</span><span className={serviceWindowOpen ? 'text-emerald-600' : 'text-amber-600'}>{serviceWindowOpen ? 'Janela aberta' : 'Janela fechada'}</span>{conversation.labels?.slice(0, 2).map((label) => <span key={label.id} className="rounded-full border px-1.5 py-0.5 font-semibold text-slate-600" style={{ borderColor: label.color, backgroundColor: `${label.color}18` }}>{label.name}</span>)}</div></div>
+                    <div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-bold text-slate-900">{name}</p><div className="flex items-center gap-1.5"><span className="flex-shrink-0 text-[10px] text-slate-400">{formatRelativeTime(lastMessage?.createdAt || conversation.updatedAt || conversation.startedAt)}</span>{Boolean(conversation.unreadCount) && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-black text-white">{conversation.unreadCount}</span>}</div></div>
+                    {phone && phone !== name && <p className="truncate text-[11px] tabular-nums text-slate-600">{phone}</p>}
+                    <p className="mt-0.5 truncate text-xs text-slate-500">{lastMessage?.content || 'Conversa iniciada'}</p><div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold"><span className={`h-1.5 w-1.5 rounded-full ${conversation.status === 'RESOLVED' ? 'bg-slate-400' : conversation.status === 'PENDING' ? 'bg-amber-500' : 'bg-sky-500'}`} /><span className={statusClass}>{statusLabel}</span><span className={serviceWindowOpen ? 'text-emerald-600' : 'text-amber-600'}>{serviceWindowOpen ? 'Janela aberta' : 'Janela fechada'}</span>{conversation.labels?.slice(0, 2).map((label) => <span key={label.id} className="rounded-full border px-1.5 py-0.5 font-semibold text-slate-600" style={{ borderColor: label.color, backgroundColor: `${label.color}18` }}>{label.name}</span>)}</div></div>
                   </div>
                 </button>
               );
@@ -964,7 +1021,19 @@ const Conversations = () => {
                   {contactAvatar(selected) ? <img src={contactAvatar(selected)!} alt="" className="h-full w-full object-cover" /> : initials(contactName(selected))}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-base font-extrabold leading-tight text-slate-950">{contactName(selected)}</p>
+                  <div className="flex items-center gap-1">
+                    <p className="truncate text-base font-extrabold leading-tight text-slate-950">{contactName(selected)}</p>
+                    {selected.lead && !selected.client && hasModuleAccess('funnel') && (
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-slate-500"
+                        aria-label="Editar nome do lead" title="Editar nome do lead"
+                        onClick={() => {
+                          const lead = selected.lead!;
+                          setLeadEdit({ id: lead.id, name: lead.name, phone: contactPhone(selected) });
+                        }}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     <p className="mr-0.5 flex items-center gap-1.5 text-xs font-semibold text-slate-500"><Phone className="h-3.5 w-3.5 text-slate-400" />{contactPhone(selected)}</p>
                     {selected.labels?.map((label) => (
@@ -1046,7 +1115,12 @@ const Conversations = () => {
               </section>
             )}
 
-            <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-8">
+            <div ref={messagesViewportRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8"
+              onScroll={({ currentTarget }) => {
+                const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+                followLatestMessage.current = scrollHeight - scrollTop - clientHeight <= 48;
+              }}>
+              <div ref={messagesContentRef} className={selected.mensagens.length === 0 ? 'h-full' : 'flow-root'}>
               {selected.mensagens.length === 0 ? <div className="flex h-full flex-col items-center justify-center text-center"><MessageCircle className="h-12 w-12 text-slate-300" /><p className="mt-3 font-bold text-slate-600">Conversa sem mensagens</p></div> : selected.mensagens.map((message, index) => {
                 const incoming = message.sender === 'cliente';
                 const previous = selected.mensagens[index - 1];
@@ -1088,6 +1162,12 @@ const Conversations = () => {
                           avatarName={incoming ? contactName(selected) : professional?.name || 'Equipe'}
                         />
                       )}
+                      {message.rawJson?.mediaUrl && /^(?:https:\/\/|\/uploads\/)/i.test(message.rawJson.mediaUrl) && message.rawJson.mediaType === 'document' && (
+                        <a className="block px-4 py-2.5 underline" href={message.rawJson.mediaUrl} target="_blank" rel="noreferrer">Abrir documento</a>
+                      )}
+                      {!message.rawJson?.mediaUrl && message.rawJson?.mediaState && (
+                        <p className="px-4 py-2.5">{message.rawJson.mediaState === 'failed' ? 'Anexo indisponível' : 'Anexo aguardando processamento'}</p>
+                      )}
                       {message.content && !/^(?:\[(?:image|video|audio|sticker)\]|\(m[ií]dia\))$/i.test(message.content.trim()) && <p className={`px-4 py-2.5 ${message.rawJson?.isSticker ? (incoming ? 'rounded-2xl bg-white text-slate-800' : 'rounded-2xl bg-slate-950 text-white') : ''}`}>{message.content}</p>}
                       <p className={`flex items-center justify-end gap-1 px-3 pb-1 text-[10px] ${incoming ? 'text-slate-400' : 'text-slate-300'}`}>
                         {!incoming && (
@@ -1111,7 +1191,7 @@ const Conversations = () => {
                   </div>
                 );
               })}
-              <div ref={messagesEndRef} />
+              </div>
             </div>
 
             <div className="flex-shrink-0 border-t border-slate-200 bg-slate-100/90 px-3 py-3 sm:px-5">
@@ -1195,6 +1275,26 @@ const Conversations = () => {
           </section>
         ) : <section className="flex flex-1 flex-col items-center justify-center bg-slate-50 p-8 text-center"><MessageCircle className="h-14 w-14 text-slate-300" /><p className="mt-4 font-bold text-slate-600">Selecione uma conversa</p><p className="mt-1 max-w-sm text-sm text-slate-400">As mensagens recebidas pelo WhatsApp conectado aparecerao nesta central.</p></section>}
       </main>
+
+      <Dialog open={Boolean(leadEdit)} onOpenChange={(open) => { if (!open && !savingLead) setLeadEdit(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Editar nome do lead</DialogTitle>
+            <DialogDescription>{leadEdit?.phone ? `WhatsApp: ${leadEdit.phone}` : 'Atualize o nome no chat e no cadastro do lead.'}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void saveLeadName(); }}>
+            <div className="space-y-2">
+              <Label htmlFor="chat-lead-name">Nome</Label>
+              <Input id="chat-lead-name" value={leadEdit?.name ?? ''} disabled={savingLead} required
+                onChange={(event) => setLeadEdit((current) => current ? { ...current, name: event.target.value } : current)} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={savingLead} onClick={() => setLeadEdit(null)}>Cancelar</Button>
+              <Button type="submit" disabled={savingLead || !leadEdit?.name.trim()}>{savingLead ? 'Salvando…' : 'Salvar nome'}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
         <SheetContent className="w-full overflow-y-auto p-0 sm:max-w-md">

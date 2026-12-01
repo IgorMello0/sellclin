@@ -322,6 +322,8 @@ model Appointment {
   companyId        Int?                     @map("company_id")
   sdrId            Int?                     @map("sdr_id")
   especialistaId   Int?                     @map("especialista_id")
+  botAgentId       Int?                     @map("bot_agent_id")
+  botConversationId Int?                    @map("bot_conversation_id")
   appointmentLogs  AppointmentLog[]
   client           Client?                  @relation(fields: [clientId], references: [id])
   company          Empresa?                 @relation(fields: [companyId], references: [id])
@@ -480,6 +482,8 @@ model Empresa {
   catalogItems           CatalogItem[]
   fichaTemplates         FichaTemplate[]
   botSettings BotClinicSettings?
+  bookingRules ClinicBookingRules?
+  botIntegrationEvents BotIntegrationEvent[]
   id                     Int       @id @default(autoincrement())
   ownerId                Int?      @map("owner_id")
   name                   String
@@ -617,6 +621,9 @@ model WhatsAppWebhookEvent {
   status       String    @default("pending")
   attempts     Int       @default(0)
   payload      Json
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  leaseUntil   DateTime? @map("lease_until")
+  leaseToken   String?   @map("lease_token")
   errorMessage String?   @map("error_message") @db.Text
   processedAt  DateTime? @map("processed_at")
   createdAt    DateTime  @default(now()) @map("created_at")
@@ -626,6 +633,7 @@ model WhatsAppWebhookEvent {
   connection WhatsAppConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([provider, status, nextAttemptAt], map: "whatsapp_webhook_events_due_idx")
   @@map("whatsapp_webhook_events")
 }
 
@@ -734,6 +742,7 @@ model AgenteIa {
   company     Empresa    @relation(fields: [companyId], references: [id])
   conversas   Conversa[]
   configuracao BotConfiguracao?
+  integrationEvents BotIntegrationEvent[]
   activatedAt DateTime? @map("activated_at")
 
   @@map("agentes_ia")
@@ -747,6 +756,12 @@ model BotConfiguracao {
   agendaTokenHash String? @unique(map: "bot_configuracoes_agenda_token_hash_key") @map("agenda_token_hash") @db.VarChar(64)
   n8nTimeoutSeconds Int @default(20) @map("n8n_timeout_seconds")
   contractVersion String @default("1.0") @map("contract_version")
+  agendaAccess Json? @map("agenda_access")
+  appointmentFollowUp Json? @map("appointment_follow_up")
+  externalKnowledge Boolean @default(false) @map("external_knowledge")
+  eventWebhookUrl String? @map("event_webhook_url")
+  eventWebhookSecret String? @map("event_webhook_secret") @db.Text
+  eventIncludePhone Boolean @default(false) @map("event_include_phone")
   agentId       Int      @id @map("agent_id")
   provider      String   @default("openai")
   model         String   @default("")
@@ -776,6 +791,33 @@ model BotClinicSettings {
   updatedAt DateTime @updatedAt @map("updated_at")
   company Empresa @relation(fields: [companyId], references: [id], onDelete: Cascade)
   @@map("bot_clinic_settings")
+}
+
+model ClinicBookingRules {
+  companyId Int @id @map("company_id")
+  rules Json
+  company Empresa @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("clinic_booking_rules")
+}
+
+model BotIntegrationEvent {
+  eventId String @id @map("event_id")
+  companyId Int @map("company_id")
+  agentId Int @map("agent_id")
+  destinationHash String @map("destination_hash")
+  payload Json
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at")
+  deliveredAt DateTime? @map("delivered_at")
+  failedAt DateTime? @map("failed_at")
+  sendingAt DateTime? @map("sending_at")
+  deliveryOutcome String? @map("delivery_outcome")
+  company Empresa @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  agent AgenteIa @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([nextAttemptAt], map: "bot_integration_events_due_idx")
+  @@map("bot_integration_events")
 }
 
 model BotSession {
@@ -826,6 +868,7 @@ model Conversa {
   assignedProfessionalId Int?                    @map("assigned_professional_id")
   assignedUserId         Int?                    @map("assigned_user_id")
   phone                  String? // Telefone do contato (para lookup rápido)
+  appointmentFollowUpAllowed Boolean             @default(false) @map("appointment_follow_up_allowed")
   app                    String?
   channel                String?
   status                 ConversationStatus      @default(OPEN)
@@ -1362,6 +1405,7 @@ model Task {
   parentTaskId     Int?     @map("parent_task_id")
   cadenceStageCode String?  @map("cadence_stage_code")
   cadenceStepIndex Int?     @map("cadence_step_index")
+  integrationKey   String?  @unique @map("integration_key")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 

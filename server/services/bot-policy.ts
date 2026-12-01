@@ -11,8 +11,9 @@ export const botDecisionSchema = z.object({
   fields: z.array(z.object({ key: z.string().max(60), value: z.string().max(500) })).max(12).default([]),
 }).strict()
 export type BotDecision = z.infer<typeof botDecisionSchema>
-export type Slot = { serviceId: number; professionalId: number; specialistId?: number | null; label: string; start: string; end: string }
-export type BotState = { offers?: Slot[]; pending?: Slot; offeredAt?: string; collected?: Record<string, string>; appointmentId?: number; flow?: { revision: string; nodeId: string; waiting: boolean } }
+export type Slot = { serviceId: number; professionalId: number; specialistId?: number | null; specialistName?: string; label: string; start: string; end: string }
+export type BookingEligibility = { age?: number; guardian?: boolean }
+export type BotState = { offers?: Slot[]; pending?: Slot; offeredAt?: string; collected?: Record<string, string>; appointmentId?: number; eligibility?: BookingEligibility; flow?: { revision: string; nodeId: string; waiting: boolean } }
 export const normalizeBotText = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 export function needsHuman(message: string, terms: string[] = []) {
   const text = normalizeBotText(message)
@@ -35,5 +36,15 @@ export function verifiedFields(fields: BotDecision['fields'], allowed: string[],
 }
 export function groundedReply(decision: BotDecision, knowledge: string) {
   return Boolean(decision.evidence.trim() && normalizeBotText(knowledge).includes(normalizeBotText(decision.evidence)))
+}
+export const EMERGENCY_REPLY = 'Se houver uma emergência ou risco imediato, procure um serviço de emergência agora.'
+export function signalsEmergency(message: string) {
+  return /\b(falta de ar|dificuldade para respirar|dor no peito|sangramento intenso|hemorragia|suicidio|me matar|desmaio)\b/.test(normalizeBotText(message))
+}
+export function recommendsEmergencyCare(reply: string) {
+  return /\b(procure|busque|va|ligue)\b[^.!?\n]{0,100}\b(emergencia|urgencia|pronto[- ](?:socorro|atendimento)|samu)\b/.test(normalizeBotText(reply))
+}
+export function externalAnswerClaimsOperation(reply: string) {
+  return /\b(agendament[oa]|reserva|consulta|pagamento)\s+(confirmad[oa]|cancelad[oa]|remarcad[oa]|efetuad[oa])\b|\b(confirmei|agendei|reservei|remarquei|cancelei)\b|\b(temos|ha|encontrei)\s+(um\s+)?horari[oa]s?\b|\bhorari[oa]s?\s+(disponivel|disponiveis|livre|livres)\b/i.test(normalizeBotText(reply))
 }
 export const HANDOFF_REPLY = 'Vou encaminhar sua conversa para a equipe da clínica continuar o atendimento.'

@@ -1,3 +1,7 @@
+import { formatInTimeZone } from 'date-fns-tz'
+import { agendaAccess, agendaAccessSchema, allowedBotService, followUpPolicySchema, localClock, verifyPatientAgendaContext } from '../services/bot-agenda-access.js'
+import { activeServiceWhere } from '../services/clinic-booking-rules.js'
+import { Prisma } from '@prisma/client'
 import { Router } from 'express'
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
@@ -12,7 +16,9 @@ import { botConnectionReady, callBotWorkflow, validWorkflowUrl } from '../servic
 import { clinicBotSchema, effectiveBotConfig } from '../services/bot-clinic-settings.js'
 import { botIdentity } from '../services/bot-identity.js'
 import { flowSchema, flowTemplate, validateFlow } from '../services/bot-flow-definition.js'
-import { availableBotSlots } from '../services/bot-agenda.js'
+import { availableBotSlots, botCatalog, botSpecialists } from '../services/bot-agenda.js'
+import { bookingRuleReferencesValid, defaultPeriods, clinicBookingRulesSchema, loadBookingRules, periodSchema } from '../services/clinic-booking-rules.js'
+import { lockAppointmentResource } from '../services/appointment-booking.js'
 
 export const router = Router()
 const hashAgendaToken = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -21,37 +27,119 @@ const agendaQuery = z.object({
   serviceId: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().max(2147483647)),
   specialistId: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().max(2147483647)).optional(),
   date: z.string().date(),
+  period: periodSchema.optional(),
 }).strict()
 
-router.get('/agenda/disponibilidade', agendaLimit, async (req, res) => {
+const externalAgenda = async (req: import('express').Request, res: import('express').Response) => {
   res.set('Cache-Control', 'no-store')
   const token = /^Bearer (sca_[A-Za-z0-9_-]{43})$/i.exec(req.get('Authorization') || '')?.[1]
-  if (!token) return res.status(401).json(createErrorResponse('Token de agenda inválido.', 401))
-
-  const stored = await prisma.botConfiguracao.findUnique({
+  const stored = token ? await prisma.botConfiguracao.findUnique({
     where: { agendaTokenHash: hashAgendaToken(token) },
-    select: { executionMode: true, bookingEnabled: true, timezone: true, workingDays: true, agent: { select: { companyId: true, company: { select: { isActive: true } } } } },
-  })
+    select: { agentId: true, agendaAccess: true, executionMode: true, contractVersion: true, bookingEnabled: true, timezone: true, workingDays: true,
+      agent: { select: { companyId: true, isActive: true, company: { select: { isActive: true } } } } },
+  }) : null
   if (stored?.executionMode !== 'n8n' || !stored.agent.company.isActive) {
-    return res.status(401).json(createErrorResponse('Token de agenda inválido.', 401))
+    res.status(401).json(createErrorResponse('Token de agenda inválido.', 401))
+    return null
   }
-  const query = agendaQuery.safeParse(req.query)
-  if (!query.success) return res.status(400).json(createErrorResponse('Informe serviceId, date (AAAA-MM-DD) e, se necessário, specialistId.', 400))
-
   const companyId = stored.agent.companyId
-  const [config, entitlements] = await Promise.all([
-    effectiveBotConfig(companyId, stored),
-    getCompanyModuleEntitlements(companyId),
-  ])
+  const [config, entitlements] = await Promise.all([effectiveBotConfig(companyId, stored), getCompanyModuleEntitlements(companyId)])
   if (!config.bookingEnabled || !OPERATIONAL_SUBSCRIPTION_STATUSES.has(entitlements.subscriptionStatus)
     || !entitlements.moduleCodes.has('agendamentos') || !entitlements.moduleCodes.has('conversas')) {
-    return res.status(403).json(createErrorResponse('Consulta de agenda indisponível para esta clínica.', 403))
+    res.status(403).json(createErrorResponse('Consulta de agenda indisponível para esta clínica.', 403))
+    return null
   }
+  return { config, companyId, agentId: stored.agentId, agentActive: stored.agent.isActive }
+}
 
-  const { serviceId, date, specialistId } = query.data
-  const slots = await availableBotSlots(companyId, serviceId, date, config, prisma, new Date(), specialistId ?? null)
+router.get('/agenda/disponibilidade', agendaLimit, async (req, res) => {
+  const access = await externalAgenda(req, res)
+  if (!access) return
+  const query = agendaQuery.safeParse(req.query)
+  if (!query.success) return res.status(400).json(createErrorResponse('Informe serviceId, date (AAAA-MM-DD) e, se necessário, specialistId e period.', 400))
+  const { serviceId, date, specialistId, period } = query.data
+  const slots = await availableBotSlots(access.companyId, serviceId, date, access.config, prisma, new Date(), specialistId ?? null, period)
   return res.json(createSuccessResponse(slots.map(({ start, end, label }) => ({ start, end, label }))))
 })
+
+router.get('/v2/agenda/catalogo', agendaLimit, async (req, res) => {
+  const access = await externalAgenda(req, res)
+  if (!access) return
+  const { config, companyId } = access
+  const [catalog, specialists, rules, company] = await Promise.all([
+    botCatalog(companyId), botSpecialists(companyId), loadBookingRules(prisma, companyId),
+    prisma.empresa.findUnique({ where: { id: companyId }, select: { openHour: true, closeHour: true } }),
+  ])
+  const services = catalog.filter((service: { id: number }) => allowedBotService(config, service.id)).map((service: { id: number }) => {
+    const rule = rules?.services.find(item => item.serviceId === service.id)
+    return { ...service, specialistIds: rule?.specialistIds.filter(id => specialists.some((s: { id: number }) => s.id === id)) || [],
+      hours: rule?.hours ?? null, eligibility: rule?.eligibility ?? null, modalities: rule?.modalities ?? null, depositRequired: rule?.depositRequired ?? null }
+  })
+  const roster = specialists.map((s: { id: number; name: string }) => ({
+    ...s, hours: rules?.specialists.find(member => member.specialistId === s.id)?.hours ?? null,
+  }))
+  return res.json(createSuccessResponse({ services, specialists: roster, hours: company, timezone: rules?.timezone || config.timezone,
+    periods: rules?.periods || defaultPeriods, workingDays: config.workingDays || [1, 2, 3, 4, 5], holidays: rules?.holidays || [] }))
+})
+
+const rangeQuery = agendaQuery.extend({ through: z.string().date().optional(), fromTime: localClock.optional() })
+router.get('/v2/agenda/disponibilidade', agendaLimit, async (req, res) => {
+  const access = await externalAgenda(req, res)
+  if (!access) return
+  const query = rangeQuery.safeParse(req.query)
+  if (!query.success) return res.status(400).json(createErrorResponse('Parâmetros de disponibilidade inválidos.', 400))
+  const { date, through, serviceId, period, specialistId, fromTime } = query.data
+  const days = (+new Date(through || date) - +new Date(date)) / 86400000 + 1
+  if (days < 1 || days > 7) return res.status(400).json(createErrorResponse('Informe um intervalo de até sete dias consecutivos.', 400))
+  const { config, companyId } = access
+  if (!allowedBotService(config, serviceId)) return res.status(404).json(createErrorResponse('Serviço indisponível.', 404))
+  const timezone = (await loadBookingRules(prisma, companyId))?.timezone || config.timezone || 'America/Sao_Paulo'
+  const now = new Date()
+  const dates = Array.from({ length: days }, (_, index) => new Date(+new Date(date) + index * 86400000).toISOString().slice(0, 10))
+  const rows = await Promise.all(dates.map(async (day) => (await availableBotSlots(companyId, serviceId, day, config, prisma, now, specialistId ?? null, period, undefined, fromTime))
+    .map(slot => ({ ...slot, startLocal: formatInTimeZone(new Date(slot.start), timezone, "yyyy-MM-dd'T'HH:mm:ssXXX"),
+      endLocal: formatInTimeZone(new Date(slot.end), timezone, "yyyy-MM-dd'T'HH:mm:ssXXX") }))))
+  return res.json(createSuccessResponse({ timezone, days: dates.map((day, index) => ({ date: day, slots: rows[index] })) }))
+})
+
+const patientAgendaQuery = z.object({ appointmentId: agendaQuery.shape.serviceId.optional() }).strict()
+router.get('/v2/agenda/agendamentos', agendaLimit, async (req, res) => {
+  const access = await externalAgenda(req, res)
+  if (!access) return
+  if (!access.agentActive || access.config.contractVersion !== '2.0' || !agendaAccess(access.config).patientRead) return res.status(403).json(createErrorResponse('Consulta do paciente desabilitada.', 403))
+  const context = verifyPatientAgendaContext(req.get('X-SellClin-Patient-Context') || '', access.companyId, access.agentId)
+  if (!context) return res.status(403).json(createErrorResponse('Contexto de paciente inválido ou expirado.', 403))
+  const query = patientAgendaQuery.safeParse(req.query)
+  if (!query.success) return res.status(400).json(createErrorResponse('Parâmetros de agendamento inválidos.', 400))
+  const { companyId } = access
+  const conversation = await prisma.conversa.findFirst({ where: { id: context.conversationId, companyId,
+    OR: [{ agentId: null }, { agentId: access.agentId }] }, select: { clientId: true, leadId: true, botSession: { select: { paused: true } } } })
+  if (!conversation || conversation.botSession?.paused) return res.status(403).json(createErrorResponse('Conversa indisponível.', 403))
+  const patient = [...(conversation.clientId ? [{ clientId: conversation.clientId }] : []), ...(conversation.leadId ? [{ leadId: conversation.leadId }] : [])]
+  const allowedServiceIds = agendaAccess(access.config).serviceIds
+  const appointments = patient.length ? await prisma.appointment.findMany({
+    where: { companyId, OR: patient, ...(query.data.appointmentId ? { id: query.data.appointmentId } : {}),
+      ...(allowedServiceIds ? { serviceId: { in: allowedServiceIds } } : {}) },
+    select: { id: true, status: true, startTime: true, endTime: true, serviceId: true, especialistaId: true, service: { select: { name: true } }, especialista: { select: { name: true } } },
+    orderBy: [{ startTime: 'desc' }, { id: 'desc' }], take: 20,
+  }) : []
+  if (query.data.appointmentId && !appointments.length) return res.status(404).json(createErrorResponse('Agendamento não encontrado.', 404))
+  const timezone = (await loadBookingRules(prisma, companyId))?.timezone || access.config.timezone || 'America/Sao_Paulo'
+  const tasks = appointments.length ? await prisma.task.findMany({ where: { companyId, integrationKey: { in: appointments.map(a => `bot-appointment:${a.id}`) } },
+    select: { integrationKey: true, status: true, dueDate: true } }) : []
+  const reminders = query.data.appointmentId && appointments.length ? await prisma.botIntegrationEvent.findMany({
+    where: { companyId, agentId: access.agentId, eventId: { startsWith: `appointment.reminder_due:${query.data.appointmentId}:` } },
+    orderBy: { nextAttemptAt: 'desc' }, take: 12, select: { eventId: true, deliveredAt: true, failedAt: true, deliveryOutcome: true },
+  }) : []
+  return res.json(createSuccessResponse({ timezone, appointments: appointments.map(a => ({
+    id: a.id, status: a.status, start: a.startTime.toISOString(), end: a.endTime.toISOString(), serviceId: a.serviceId,
+    service: a.service?.name || null, specialistId: a.especialistaId, specialist: a.especialista?.name || null,
+    task: tasks.filter(t => t.integrationKey === `bot-appointment:${a.id}`).map(({ status, dueDate }) => ({ status, dueDate }))[0] ?? null,
+  })), ...(query.data.appointmentId ? { reminders: reminders.map(r => ({
+    type: r.eventId.split(':')[2], status: r.deliveryOutcome || (r.failedAt ? 'failed' : r.deliveredAt ? 'sent' : 'pending'),
+  })) } : {}) }))
+})
+
 
 router.use(auth(), requireModule('conversas'))
 const manage = requireCompanyOwner()
@@ -61,6 +149,10 @@ const agentSchema = z.object({ name: z.string().trim().min(1).max(120), baseProm
 const configSchema = z.object({ provider: z.enum(['openai', 'anthropic']).default('openai'), model: z.string().trim().max(150).default(''), apiKey: z.string().trim().max(1000).optional(), removeKey: z.boolean().optional(),
   flowDefinition: flowSchema.nullable().optional(),
   executionMode: z.enum(['native', 'n8n']).default('native'), n8nWebhookUrl: z.string().max(2000).optional(), n8nSecret: z.string().trim().max(1000).optional(), removeN8nSecret: z.boolean().optional(), n8nTimeoutSeconds: z.number().int().min(5).max(120).default(60),
+  contractVersion: z.enum(['1.0', '2.0']).optional(), externalKnowledge: z.boolean().optional(), eventIncludePhone: z.boolean().optional(),
+  agendaAccess: agendaAccessSchema.optional(), appointmentFollowUp: followUpPolicySchema.nullable().optional(),
+  eventWebhookUrl: z.string().trim().max(2000).refine(url => !url || validWorkflowUrl(url)).optional(),
+  eventWebhookSecret: z.string().trim().max(1000).regex(/^[\x21-\x7E]*$/).optional(), removeEventWebhook: z.boolean().optional(),
   knowledge: z.string().max(40000).default(''), maxResponses: z.number().int().min(1).max(100).default(10), dailyLimit: z.number().int().min(1).max(10000).default(200),
   qualificationFields: z.array(z.string().trim().min(1).max(60)).max(12).default(['nome', 'email', 'interesse']), handoffTerms: z.array(z.string().trim().min(1).max(100)).max(30).default([]),
   qualifyEnabled: z.boolean().default(true), bookingEnabled: z.boolean().default(true), timezone: z.string().refine(v => { try { new Intl.DateTimeFormat('pt-BR', { timeZone: v }); return true } catch { return false } }).default('America/Sao_Paulo'),
@@ -72,9 +164,43 @@ const safeConfig = (c: any) => c ? { provider: c.provider, model: c.model, knowl
   flowDefinition: c.flowDefinition || null, sharedSettings: Boolean(c.sharedSettings),
   executionMode: c.executionMode || 'native', n8nWebhookUrl: c.n8nWebhookUrl || '', hasN8nSecret: Boolean(c.n8nSecret), n8nTimeoutSeconds: c.n8nTimeoutSeconds || 60,
   hasAgendaToken: Boolean(c.agendaTokenHash),
+  contractVersion: c.contractVersion || '1.0', externalKnowledge: Boolean(c.externalKnowledge),
+  agendaAccess: c.agendaAccess || {}, appointmentFollowUp: c.appointmentFollowUp || null,
+  eventWebhookUrl: c.eventWebhookUrl || '', hasEventWebhookSecret: Boolean(c.eventWebhookSecret), eventIncludePhone: Boolean(c.eventIncludePhone),
   qualificationFields: c.qualificationFields || ['nome', 'email', 'interesse'], handoffTerms: c.handoffTerms || [], qualifyEnabled: c.qualifyEnabled, bookingEnabled: c.bookingEnabled,
   timezone: c.timezone, workingDays: c.workingDays || [1, 2, 3, 4, 5], hasApiKey: Boolean(c.apiKey), verifiedAt: c.verifiedAt, playgroundAt: c.playgroundAt } : null
 // Static routes precede /:id so settings can be configured before the first flow.
+router.get('/agenda/regras', manage, requireModule('agendamentos'), async (req, res) => {
+  res.json(createSuccessResponse(await loadBookingRules(prisma, clinic(req))))
+})
+router.put('/agenda/conversas/:conversationId/follow-up', manage, requireModule('agendamentos'), async (req, res) => {
+  const id = agendaQuery.shape.serviceId.safeParse(req.params.conversationId)
+  const body = z.object({ allowed: z.boolean() }).strict().safeParse(req.body)
+  if (!id.success || !body.success) return res.status(400).json(createErrorResponse('Informe a conversa e a preferência de contato.', 400))
+  const companyId = clinic(req)
+  const changed = await prisma.$transaction(async tx => {
+    const updated = await tx.conversa.updateMany({ where: { id: id.data, companyId }, data: { appointmentFollowUpAllowed: body.data.allowed } })
+    if (updated.count) await tx.conversationEvent.create({ data: {
+      conversationId: id.data, type: 'appointment_follow_up_preference', actorProfessionalId: req.user!.id, metadata: { allowed: body.data.allowed },
+    } })
+    return updated.count
+  })
+  if (!changed) return res.status(404).json(createErrorResponse('Conversa não encontrada.', 404))
+  return res.json(createSuccessResponse(body.data))
+})
+router.put('/agenda/regras', manage, requireModule('agendamentos'), async (req, res) => {
+  const parsed = clinicBookingRulesSchema.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json(createErrorResponse('Confira os horários, períodos e vínculos informados.', 400))
+  const companyId = clinic(req)
+  const updated = await prisma.$transaction(async tx => {
+    await lockAppointmentResource(tx, companyId)
+    if (!await bookingRuleReferencesValid(tx, companyId, parsed.data)) return false
+    await tx.clinicBookingRules.upsert({ where: { companyId }, create: { companyId, rules: parsed.data }, update: { rules: parsed.data } })
+    return true
+  })
+  if (!updated) return res.status(400).json(createErrorResponse('Use somente serviços e especialistas ativos desta clínica.', 400))
+  res.json(createSuccessResponse(parsed.data))
+})
 router.get('/settings', manage, async (req, res) => {
   const row = await prisma.botClinicSettings.findUnique({ where: { companyId: clinic(req) } })
   res.json(createSuccessResponse({ ...clinicBotSchema.parse(row?.settings || {}), hasApiKey: Boolean(row?.apiKey), verifiedAt: row?.verifiedAt || null, configured: Boolean(row) }))
@@ -164,7 +290,7 @@ router.post('/:id/duplicate', manage, async (req, res) => {
     const item = await tx.agenteIa.create({ data: { companyId: clinic(req), name: `${original.name.slice(0, 110)} (cópia)`, basePrompt: original.basePrompt, temperature: original.temperature, mode: original.mode, isActive: false } })
     const config = await tx.botConfiguracao.findUnique({ where: { agentId: original.id } })
     if (config) {
-      const { agentId, updatedAt, verifiedAt, playgroundAt, qualificationFields, handoffTerms, workingDays, agendaTokenHash: _agendaTokenHash, ...settings } = config
+      const { agentId, updatedAt, verifiedAt, playgroundAt, qualificationFields, handoffTerms, workingDays, agendaTokenHash: _agendaTokenHash, eventWebhookSecret: _eventSecret, eventWebhookUrl: _eventUrl, eventIncludePhone: _includePhone, externalKnowledge: _externalKnowledge, agendaAccess: _agendaAccess, appointmentFollowUp: _followUp, ...settings } = config
       await tx.botConfiguracao.create({ data: { ...settings, agentId: item.id, qualificationFields: qualificationFields || [], handoffTerms: handoffTerms || [], workingDays: workingDays || [1, 2, 3, 4, 5] } })
     }
     return item
@@ -191,23 +317,42 @@ router.delete('/:id/agenda/token', manage, async (_req, res) => {
 router.put('/:id/configuracao', manage, async (req, res) => {
   const parsed = configSchema.safeParse(req.body)
   if (!parsed.success) return res.status(400).json(createErrorResponse('Confira modelo, limites, campos e fuso horário.', 400))
-  const { apiKey, removeKey, n8nSecret, removeN8nSecret, ...settings } = parsed.data
-  await prisma.$transaction(async tx => {
+  const { apiKey, removeKey, n8nSecret, removeN8nSecret, eventWebhookSecret, eventWebhookUrl, removeEventWebhook, ...settings } = parsed.data
+  const restrictions = settings.agendaAccess?.serviceIds
+  if (restrictions && await prisma.catalogItem.count({ where: { ...activeServiceWhere(clinic(req)), id: { in: restrictions } } }) !== new Set(restrictions).size) {
+    return res.status(400).json(createErrorResponse('Use somente serviços ativos da clínica.', 400))
+  }
+  const saved = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM empresas WHERE id = ${clinic(req)} FOR UPDATE`
     await tx.$queryRaw`SELECT id FROM agentes_ia WHERE id = ${res.locals.bot.id} FOR UPDATE`
     const previous = await tx.botConfiguracao.findUnique({ where: { agentId: res.locals.bot.id } })
-    const reset = Boolean(apiKey || removeKey || n8nSecret || removeN8nSecret || (previous?.executionMode || 'native') !== settings.executionMode || previous?.n8nWebhookUrl !== settings.n8nWebhookUrl || previous?.provider !== settings.provider || previous?.model !== settings.model)
+    const version = settings.contractVersion ?? previous?.contractVersion ?? '1.0'
+    const externalFeatures = settings.executionMode === 'n8n' && version === '2.0'
+    const callbackUrl = externalFeatures && !removeEventWebhook ? (eventWebhookUrl ?? previous?.eventWebhookUrl) || null : null
+    const callbackSecret = callbackUrl ? eventWebhookSecret || (callbackUrl === previous?.eventWebhookUrl ? previous?.eventWebhookSecret : null) : null
+    const nextWorkflowSecret = removeN8nSecret ? null : n8nSecret || (settings.n8nWebhookUrl === previous?.n8nWebhookUrl ? previous?.n8nSecret : null)
+    if (callbackUrl && (!callbackSecret || callbackSecret === nextWorkflowSecret || callbackUrl === settings.n8nWebhookUrl)) return false
+    if (settings.appointmentFollowUp && !callbackUrl) return false
+    const reset = Boolean(apiKey || removeKey || n8nSecret || removeN8nSecret || (previous?.executionMode || 'native') !== settings.executionMode || previous?.n8nWebhookUrl !== settings.n8nWebhookUrl || previous?.provider !== settings.provider || previous?.model !== settings.model || version !== (previous?.contractVersion || '1.0'))
     const keyChange = removeKey || previous && previous.provider !== settings.provider && !apiKey ? { apiKey: null } : apiKey ? { apiKey } : {}
     const workflowKey = removeN8nSecret ? { n8nSecret: null } : n8nSecret ? { n8nSecret } : previous?.n8nWebhookUrl !== settings.n8nWebhookUrl ? { n8nSecret: null } : {}
     // A flow cannot overwrite the clinic's shared credential or knowledge.
     const shared = await tx.botClinicSettings.findUnique({ where: { companyId: clinic(req) } })
     const data: any = { ...settings, ...keyChange, ...workflowKey, playgroundAt: null, ...(reset ? { verifiedAt: null } : {}) }
+    data.contractVersion = version
+    if (settings.appointmentFollowUp === null) data.appointmentFollowUp = Prisma.DbNull
+    data.externalKnowledge = externalFeatures && Boolean(settings.externalKnowledge ?? previous?.externalKnowledge)
+    data.eventWebhookUrl = callbackUrl
+    data.eventIncludePhone = Boolean(callbackUrl && (settings.eventIncludePhone ?? previous?.eventIncludePhone))
+    if (!callbackUrl || callbackSecret !== previous?.eventWebhookSecret) data.eventWebhookSecret = callbackSecret
     if (previous?.executionMode === 'n8n' && (settings.executionMode !== 'n8n' || settings.n8nWebhookUrl !== previous.n8nWebhookUrl)) data.agendaTokenHash = null
     if (shared) { for (const key of Object.keys(clinicBotSchema.shape)) delete data[key]; delete data.apiKey }
     if (data.flowDefinition === null) delete data.flowDefinition
     await tx.botConfiguracao.upsert({ where: { agentId: res.locals.bot.id }, create: { agentId: res.locals.bot.id, ...data }, update: data })
     await tx.agenteIa.update({ where: { id: res.locals.bot.id }, data: { isActive: false } })
+    return true
   })
+  if (!saved) return res.status(400).json(createErrorResponse('O webhook de confirmação precisa de uma URL e um token próprios. Informe o token ao mudar a URL.', 400))
   res.json(createSuccessResponse({ saved: true }))
 })
 router.post('/:id/test-key', manage, aiLimit, async (req, res) => {
@@ -244,6 +389,16 @@ router.post('/:id/playground', manage, aiLimit, async (req, res) => {
     await prisma.botRun.create({ data: { companyId: clinic(req), agentId: res.locals.bot.id, executionMode: config.executionMode || 'native', httpStatus: error instanceof BotProviderError ? error.httpStatus : undefined, mode: 'playground', status: 'failed', errorCode: error instanceof BotProviderError ? error.code : 'provider_error', durationMs: Date.now() - started } })
     res.status(502).json(createErrorResponse(providerErrorMessage(error instanceof BotProviderError ? error.code : ''), 502))
   }
+})
+router.get('/:id/agenda/diagnostico', manage, async (req, res) => {
+  const where = { companyId: clinic(req), agentId: res.locals.bot.id }
+  const [pending, failed, latest] = await Promise.all([
+    prisma.botIntegrationEvent.count({ where: { ...where, deliveredAt: null, failedAt: null } }),
+    prisma.botIntegrationEvent.count({ where: { ...where, failedAt: { not: null } } }),
+    prisma.botIntegrationEvent.findMany({ where, take: 20, orderBy: { nextAttemptAt: 'desc' },
+      select: { eventId: true, attempts: true, nextAttemptAt: true, deliveredAt: true, failedAt: true, deliveryOutcome: true } }),
+  ])
+  return res.json(createSuccessResponse({ pending, failed, latest }))
 })
 router.get('/:id/usage', manage, async (req, res) => {
   const where = { companyId: clinic(req), agentId: res.locals.bot.id, createdAt: { gte: new Date(Date.now() - 30 * 86400000) } }

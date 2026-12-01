@@ -3,6 +3,7 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { beforeAll, afterAll, beforeEach, expect, it, vi } from 'vitest'
 import type { Server } from 'node:http'
+import { createHmac } from 'node:crypto'
 
 const state = vi.hoisted(() => ({ db: {} as any, writes: [] as any[], calls: [] as any[], grants: true }))
 vi.mock('../prisma.js', () => ({ prisma: state.db }))
@@ -21,6 +22,7 @@ import { router as notifications } from './notifications.js'
 import { router as conversations } from './conversas.js'
 import { router as categories } from './categories.js'
 import { router as roles } from './roles.js'
+import { router as webhooks } from './webhooks.js'
 
 function matches(row: any, where: any): boolean {
   if (!where) return true
@@ -54,8 +56,8 @@ let server: Server
 let base: string
 beforeAll(async () => {
   const app = express()
-  app.use(express.json(), routePolicy)
-  for (const [prefix, router] of Object.entries({ mensagens: messages, catalogo: catalog, 'ficha-templates': templates, fichas, profissionais: professionals, notifications, conversas: conversations, categorias: categories, roles })) app.use(`/api/${prefix}`, router)
+  app.use(express.json({ verify: (req, _res, buffer) => { (req as express.Request).rawBody = buffer.toString('utf8') } }), routePolicy)
+  for (const [prefix, router] of Object.entries({ mensagens: messages, catalogo: catalog, 'ficha-templates': templates, fichas, profissionais: professionals, notifications, conversas: conversations, categorias: categories, roles, webhooks })) app.use(`/api/${prefix}`, router)
   app.get('/api/unregistered', (_req, res) => res.json({ leaked: true }))
   app.use((error: any, _req: any, res: any, _next: any) => res.status(400).json({ error: error.message }))
   server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)) })
@@ -88,6 +90,63 @@ function request(path: string, options: { method?: string; body?: any; type?: st
   const token = jwt.sign({ id: 7, type: options.type || 'usuario', companyId: 1, allowedCompanies: [1, 2, 999], passwordStamp: passwordSessionStamp('test-password-hash', getJwtSecret()) }, getJwtSecret(), { expiresIn: '1h' })
   return fetch(base + path, { method: options.method || 'GET', headers: { 'content-type': 'application/json', ...(!options.anonymous ? { authorization: `Bearer ${token}` } : {}), ...(options.company ? { 'x-company-id': String(options.company) } : {}) }, ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}) })
 }
+
+it('shows only assigned conversations to an SDR and includes unassigned conversations for the clinic owner', async () => {
+  const unassigned = { id: 12, companyId: 1, lead: { sdrId: null, closerId: null, visibilityGrants: [] }, assignedUserId: null }
+  const assigned = { id: 13, companyId: 1, lead: { sdrId: 7, closerId: null, visibilityGrants: [] }, assignedUserId: 7 }
+  state.db.conversa = model('conversa', [assigned, unassigned])
+  const sdr = await (await request('/api/conversas?page=1&pageSize=10')).json()
+  const owner = await (await request('/api/conversas?page=1&pageSize=10', { type: 'profissional' })).json()
+  expect(sdr.data.map((row: any) => row.id)).toEqual([13])
+  expect(owner.data.map((row: any) => row.id)).toEqual([13, 12])
+  expect(sdr.pagination.total).toBe(1)
+  expect(owner.pagination.total).toBe(2)
+  await request('/api/conversas?page=1&pageSize=10&summary=true')
+  expect(state.calls.some(call => call.model === 'conversa' && call.include?.mensagens?.take === 1)).toBe(true)
+})
+
+async function postMeta(phoneNumberId: string, validSignature = true) {
+  const previous = process.env.META_APP_SECRET
+  const secret = 'meta-secret-test-fixture'
+  process.env.META_APP_SECRET = secret
+  state.db.empresa = model('empresa', [{ id: 1, ownerId: 7, isActive: true, webhookToken: 'meta-test', metaPhoneNumberId: 'phone-1', metaWabaId: 'waba-1', leadRoutingMode: 'manual', whatsappProvider: 'meta' }])
+  state.db.lead = model('lead', [])
+  state.db.leadActivity = model('leadActivity', [])
+  state.db.whatsAppWebhookEvent = {
+    ...model('whatsAppWebhookEvent', []),
+    createMany: vi.fn(async ({ data }: any) => {
+      for (const row of data) state.writes.push({ model: 'whatsAppWebhookEvent', data: row })
+      return { count: data.length }
+    }),
+  }
+  const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: 'waba-1', changes: [{
+    field: 'messages', value: { metadata: { phone_number_id: phoneNumberId }, messages: [{ id: 'wamid.test', type: 'text', from: '5511990000000', text: { body: 'Oi' } }] },
+  }] }] })
+  const signature = createHmac('sha256', validSignature ? secret : 'wrong-key').update(body).digest('hex')
+  try {
+    const response = await fetch(`${base}/api/webhooks/meta/meta-test`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${signature}` }, body })
+    await response.text()
+    return response.status
+  } finally {
+    if (previous === undefined) delete process.env.META_APP_SECRET
+    else process.env.META_APP_SECRET = previous
+  }
+}
+
+it('validates the Meta signature and durably enqueues a legitimate event without calling the bot', async () => {
+  expect(await postMeta('phone-1', false)).toBe(403)
+  expect(state.writes).toEqual([])
+  expect(await postMeta('phone-1')).toBe(200)
+  expect(state.writes).toEqual([expect.objectContaining({ model: 'whatsAppWebhookEvent', data: expect.objectContaining({
+    companyId: 1, eventType: 'message.received', payload: expect.objectContaining({ message: expect.objectContaining({ id: 'wamid.test' }) }),
+  }) })])
+  expect(state.calls.some(call => call.model === 'agenteIa')).toBe(false)
+})
+
+it('refuses to write a signed Meta callback for a phone outside the clinic selected by the URL token', async () => {
+  await postMeta('phone-other-clinic')
+  expect(state.writes).toEqual([])
+})
 it('denies missing sessions, forged tenant membership and unregistered routes', async () => {
   expect((await request('/api/mensagens', { anonymous: true })).status).toBe(401)
   expect((await request('/api/mensagens', { company: 2 })).status).toBe(403)

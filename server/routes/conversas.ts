@@ -202,11 +202,11 @@ async function uploadMetaMediaFromUrl(input: {
   }
 }
 
-function getMetaWindow(messages: Array<{ sender: string; createdAt: Date }>, provider?: string | null) {
+function getMetaWindow(messages: Array<{ sender: string; createdAt: Date }>, provider?: string | null, lastInboundAt?: Date | null) {
   if (provider !== 'meta') return { isOfficial: false, isOpen: true, expiresAt: null, remainingSeconds: null }
-  const lastIncoming = [...messages].reverse().find((message) => message.sender === 'cliente')
+  const lastIncoming = Math.max(+lastInboundAt || 0, +([...messages].reverse().find(message => message.sender === 'cliente')?.createdAt) || 0)
   if (!lastIncoming) return { isOfficial: true, isOpen: false, expiresAt: null, remainingSeconds: 0 }
-  const expiresAt = new Date(lastIncoming.createdAt.getTime() + META_SERVICE_WINDOW_MS)
+  const expiresAt = new Date(lastIncoming + META_SERVICE_WINDOW_MS)
   const remainingSeconds = Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))
   return { isOfficial: true, isOpen: remainingSeconds > 0, expiresAt, remainingSeconds }
 }
@@ -220,7 +220,7 @@ function withConversationState(item: any) {
     assignedProfessional: item.lead?.sdrId ? null : item.assignedProfessional,
     labels: Array.isArray(item.labels) ? item.labels.map((entry: any) => entry.label) : [],
     whatsappProvider: item.company?.whatsappProvider || null,
-    serviceWindow: getMetaWindow(item.mensagens || [], item.company?.whatsappProvider),
+    serviceWindow: getMetaWindow(item.mensagens || [], item.company?.whatsappProvider, item.lastInboundAt),
     company: undefined,
   }
 }
@@ -299,8 +299,11 @@ router.get('/', auth(), requireModule('conversas'), async (req, res) => {
       where,
       skip,
       take,
-      orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }],
-      include: conversationInclude,
+      orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { updatedAt: 'desc' }, { id: 'desc' }],
+      include: req.query.summary === 'true' ? {
+        ...conversationInclude, mensagens: { take: 1, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, content: true, sender: true, createdAt: true } },
+      } : conversationInclude,
     }),
     prisma.conversa.count({ where })
   ])

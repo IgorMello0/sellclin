@@ -148,6 +148,8 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 
 const port = process.env.PORT || 4000
 import { startBotWorker } from './services/bot-runtime.js'
+import { startBotIntegrationWorker } from './services/bot-integration-events.js'
+import { startMetaInboxWorker } from './services/whatsapp-integration.js'
 
 async function startServer() {
   await bootstrapSystemDefaults(prisma)
@@ -170,6 +172,8 @@ async function startServer() {
 
   app.listen(Number(port), '0.0.0.0', () => {
     void startBotWorker().catch(() => console.warn('[bots] Não foi possível iniciar a fila de bots.'))
+    startBotIntegrationWorker()
+    startMetaInboxWorker()
     startFailureAlerts()
     // eslint-disable-next-line no-console
     console.log(`[server] listening on http://0.0.0.0:${port}`)

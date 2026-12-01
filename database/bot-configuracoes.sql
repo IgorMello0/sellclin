@@ -69,5 +69,7 @@ BEGIN
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS sellclin_bot_message_received ON mensagens;
-CREATE TRIGGER sellclin_bot_message_received AFTER INSERT ON mensagens FOR EACH ROW EXECUTE FUNCTION sellclin_bot_message_received();
+CREATE TRIGGER sellclin_bot_message_received AFTER INSERT ON mensagens FOR EACH ROW
+  WHEN (NEW.sender::text <> 'cliente' OR current_setting('sellclin.meta_inbox_ingest', true) IS DISTINCT FROM 'on')
+  EXECUTE FUNCTION sellclin_bot_message_received();
 COMMIT;

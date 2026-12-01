@@ -1,6 +1,6 @@
 import { integrationHttpClient } from './integration-http.js'
 import { publicMediaClient } from './public-download.js'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { prisma } from '../prisma.js'
@@ -371,10 +371,12 @@ export async function findCompanyByMetaPhoneId(
   phoneNumberId: string,
   db: WhatsAppPersistence = prisma,
 ) {
-  return db.empresa.findFirst({
+  const matches = await db.empresa.findMany({
     where: { metaPhoneNumberId: phoneNumberId, isActive: true },
-    select: { id: true, ownerId: true, name: true },
+    select: { id: true, ownerId: true, name: true, metaPhoneNumberId: true, metaWabaId: true },
+    take: 2,
   })
+  return matches.length === 1 ? matches[0] : null
 }
 
 async function ensureCompanyWhatsappToken(companyId: number) {
@@ -1227,6 +1229,7 @@ type PersistWhatsAppMessageOptions = {
   providerMediaType?: string | null
   messageAt?: Date | null
   avatarUrl?: string | null
+  deferActivity?: boolean
 }
 
 async function persistWhatsAppMessage(
@@ -1363,9 +1366,10 @@ async function persistWhatsAppMessage(
     where: { id: conversa.id },
     data: {
       updatedAt: new Date(),
-      lastMessageAt: occurredAt,
+      ...(opts.deferActivity ? {} : { lastMessageAt: occurredAt }),
       ...(isIncoming ? {
-        lastInboundAt: occurredAt,
+        ...(opts.deferActivity ? {} : { lastInboundAt: occurredAt }),
+        ...(/^(?:stop|parar|sair|n[aã]o quero receber (?:mensagens|lembretes))[.!]?$/iu.test(messageText.trim()) ? { appointmentFollowUpAllowed: false } : {}),
         unreadCount: { increment: 1 },
       } : {}),
       status: 'OPEN',
@@ -1373,7 +1377,18 @@ async function persistWhatsAppMessage(
     },
   })
 
-  if (isIncoming) {
+  if (opts.deferActivity) {
+    await db.conversa.updateMany({
+      where: { id: conversa.id, OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: occurredAt } }] },
+      data: { lastMessageAt: occurredAt },
+    })
+    if (isIncoming) await db.conversa.updateMany({
+      where: { id: conversa.id, OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: occurredAt } }] },
+      data: { lastInboundAt: occurredAt },
+    })
+  }
+
+  if (isIncoming && !opts.deferActivity) {
     await db.leadActivity.create({
       data: {
         leadId: lead.id,
@@ -1405,7 +1420,8 @@ export async function processOutgoingMessage(
 
 function getMetaTimestamp(value: any) {
   const timestamp = Number(value?.timestamp || 0)
-  return timestamp > 0 ? new Date(timestamp * 1000) : null
+  const time = new Date(timestamp * 1000)
+  return timestamp > 0 && Number.isFinite(+time) && +time < Date.now() + 300_000 ? time : null
 }
 
 function getMetaText(value: any) {
@@ -1432,17 +1448,17 @@ function getMetaEchoPhone(msg: any, contacts: any[]) {
     msg?.context?.to,
     msg?.context?.recipient,
     msg?.context?.recipient_id,
-    contacts?.[0]?.wa_id,
+    contacts.length === 1 ? contacts[0]?.wa_id : null,
   ]
 
   for (const candidate of candidates) {
     if (!candidate) continue
     if (typeof candidate === 'object') {
-      const phone = normalizePhone(candidate.wa_id || candidate.phone || candidate.id || '')
+      const phone = metaPhone(candidate.wa_id || candidate.phone || candidate.id)
       if (phone) return phone
       continue
     }
-    const phone = normalizePhone(candidate)
+    const phone = metaPhone(candidate)
     if (phone) return phone
   }
 
@@ -1566,224 +1582,249 @@ export async function handleUazapiPayload(
   return { success: true, ...result }
 }
 
-async function beginMetaWebhookEvent(
-  db: WhatsAppPersistence,
-  data: {
-    companyId: number
-    eventKey: string
-    eventType: string
-    payload: any
-  },
-) {
-  try {
-    await db.whatsAppWebhookEvent.create({
-      data: {
-        ...data,
-        provider: 'meta',
-        status: 'processing',
-        attempts: 1,
-      },
-    })
-    return true
-  } catch (error: any) {
-    if (error?.code !== 'P2002') throw error
-  }
-
-  const existing = await db.whatsAppWebhookEvent.findUnique({
-    where: { eventKey: data.eventKey },
-    select: { status: true },
-  })
-  if (existing?.status === 'processed') return false
-
-  await db.whatsAppWebhookEvent.update({
-    where: { eventKey: data.eventKey },
-    data: {
-      status: 'processing',
-      attempts: { increment: 1 },
-      errorMessage: null,
-      processedAt: null,
-      payload: data.payload,
-    },
-  })
-  return true
+type MetaNotification = {
+  kind: 'message' | 'echo' | 'status'
+  phoneNumberId: string
+  wabaId: string
+  receivedAt: string
+  phone?: string
+  name?: string
+  avatar?: string | null
+  message: any
 }
 
-async function failMetaWebhookEvent(db: WhatsAppPersistence, eventKey: string, error: unknown) {
-  await db.whatsAppWebhookEvent.update({
-    where: { eventKey },
-    data: {
-      status: 'failed',
-      errorMessage: error instanceof Error ? error.message : String(error),
-    },
-  }).catch(() => undefined)
-}
+const META_INBOX_PREFIX = 'meta:inbox:'
+const metaCompanySelection = { id: true, ownerId: true, metaPhoneNumberId: true, metaWabaId: true, isActive: true } as const
+const metaPhone = (value: unknown) => typeof value === 'string' && /^\+?\d{8,15}$/.test(value) ? value.replace(/^\+/, '') : ''
+const metaEventTypes = { message: 'message.received', echo: 'message.sent_from_phone', status: 'message.status' } as const
 
-export async function handleMetaMessages(
-  body: any,
-  empresaOverride?: { id: number; ownerId: number | null; name: string },
-  db: WhatsAppPersistence = prisma,
-  dependencies: { resolveMedia?: MetaMediaResolver } = {},
-) {
-  const summary = { processed: 0, duplicates: 0, ignored: 0 }
-  if (!body.entry || !Array.isArray(body.entry)) return summary
-
-  for (const entry of body.entry) {
-    const changes = entry.changes || []
-    for (const change of changes) {
-      const isMessageField = change.field === 'messages'
-      const isMessageEchoField = change.field === 'smb_message_echoes'
-      if (!isMessageField && !isMessageEchoField) {
-        summary.ignored += 1
+// Acknowledge the HTTP request only after the notifications have been durably inserted.
+export async function handleMetaMessages(body: any, clinic?: { id: number }, db = prisma) {
+  const summary = { accepted: 0, duplicates: 0, ignored: 0, mismatched: 0 }
+  const rows: Array<{ companyId: number; provider: string; eventKey: string; eventType: string; payload: any }> = []
+  const receivedAt = new Date().toISOString()
+  for (const entry of Array.isArray(body?.entry) ? body.entry : []) {
+    for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
+      const echo = change?.field === 'smb_message_echoes' || change?.field === 'message_echoes'
+      if (!echo && change?.field !== 'messages') { summary.ignored++; continue }
+      const value = change.value || {}
+      const phoneNumberId = typeof value.metadata?.phone_number_id === 'string' ? value.metadata.phone_number_id : ''
+      const wabaId = typeof entry.id === 'string' ? entry.id : ''
+      const company = phoneNumberId && (clinic
+        ? await db.empresa.findFirst({ where: { id: clinic.id, isActive: true, metaPhoneNumberId: phoneNumberId }, select: metaCompanySelection })
+        : await findCompanyByMetaPhoneId(phoneNumberId, db))
+      if (!company || (company.metaWabaId && company.metaWabaId !== wabaId)) {
+        summary.mismatched++
+        console.warn('[Webhook/Meta] Evento de número ou WABA divergente', { companyId: clinic?.id, field: change.field })
         continue
       }
-
-      const value = change.value || {}
-      const metadata = value.metadata || {}
-      const phoneNumberId = metadata.phone_number_id || ''
-      const messages = isMessageEchoField
-        ? (value.message_echoes || value.smb_message_echoes || value.messages || value.echoes || [])
-        : (value.messages || [])
-      const statuses = isMessageField ? (value.statuses || []) : []
-      const contacts = value.contacts || []
-      if (isMessageEchoField) {
-        console.info('[Webhook/Meta] Echo recebido', {
-          phoneNumberId,
-          count: Array.isArray(messages) ? messages.length : 0,
-          keys: Object.keys(value),
-        })
+      const contacts = Array.isArray(value.contacts) ? value.contacts : []
+      const messages = echo ? value.message_echoes || value.smb_message_echoes || value.messages || value.echoes : value.messages
+      const add = async (kind: MetaNotification['kind'], message: any, phone?: string) => {
+        const id = typeof message?.id === 'string' && message.id.trim() ? message.id : ''
+        if (kind === 'status' && (!id || typeof message.status !== 'string')) { summary.ignored++; return }
+        const fallback = id || createHash('sha256').update(JSON.stringify([phone, message])).digest('hex')
+        const suffix = kind === 'status' ? `${id}:${String(message.status)}:${message.timestamp || ''}` : id || fallback
+        // Processed entries from the previous implementation still suppress a replay for this clinic.
+        if (id && await db.whatsAppWebhookEvent.findFirst({
+          where: { companyId: company.id, eventKey: `meta:${kind}:${suffix}`, status: 'processed' }, select: { id: true },
+        })) { summary.duplicates++; return }
+        const contact = phone ? contacts.find((c: any) => metaPhone(c?.wa_id) === phone) : null
+        const payload: MetaNotification = {
+          kind, phoneNumberId, wabaId, receivedAt, message,
+          ...(phone ? { phone, name: typeof contact?.profile?.name === 'string' ? contact.profile.name : '', avatar: getMetaContactAvatar(contact, message) } : {}),
+        }
+        rows.push({ companyId: company.id, provider: 'meta', eventKey: `${META_INBOX_PREFIX}${company.id}:${phoneNumberId}:${kind}:${suffix}`, eventType: metaEventTypes[kind], payload })
       }
-
-      let empresa = empresaOverride
-      if (!empresa) {
-        if (!phoneNumberId) {
-          summary.ignored += 1
-          continue
-        }
-        empresa = await findCompanyByMetaPhoneId(phoneNumberId, db)
-        if (!empresa) {
-          console.warn(`[Webhook/Meta] phone_number_id "${phoneNumberId}" nao pertence a uma clinica ativa.`)
-          summary.ignored += 1
-          continue
-        }
+      for (const message of Array.isArray(messages) ? messages : []) {
+        if (!message || typeof message !== 'object' || message.type === 'status' || message.group_id) { summary.ignored++; continue }
+        const phone = echo ? getMetaEchoPhone(message, contacts) : metaPhone(message.from)
+        if (!phone) { summary.ignored++; continue }
+        await add(echo ? 'echo' : 'message', message, phone)
       }
+      for (const status of !echo && Array.isArray(value.statuses) ? value.statuses : []) await add('status', status)
+    }
+  }
+  if (rows.length) {
+    const inserted = await db.whatsAppWebhookEvent.createMany({ data: rows, skipDuplicates: true })
+    summary.accepted = inserted.count
+    summary.duplicates += rows.length - inserted.count
+  }
+  return summary
+}
 
-      for (const statusEvent of statuses) {
-        const providerMessageId = String(statusEvent?.id || '')
-        if (!providerMessageId) continue
-        const status = String(statusEvent?.status || '').toLowerCase()
-        const eventKey = `meta:status:${providerMessageId}:${status}:${statusEvent?.timestamp || ''}`
-        const shouldProcess = await beginMetaWebhookEvent(db, {
-          companyId: empresa.id,
-          eventKey,
-          eventType: `message.${status}`,
-          payload: statusEvent,
-        })
-        if (!shouldProcess) {
-          summary.duplicates += 1
-          continue
+type MetaMediaJob = { kind: 'media'; phoneNumberId: string; wabaId: string; messageId: number; descriptor: NonNullable<ReturnType<typeof getMetaMediaDescriptor>> }
+type MetaActivityJob = { kind: 'activity'; phoneNumberId: string; wabaId: string; leadId: number; content: string }
+type MetaBotJob = { kind: 'bot'; phoneNumberId: string; wabaId: string; messageId: number }
+type MetaJob = MetaNotification | MetaMediaJob | MetaActivityJob | MetaBotJob
+type InboxRow = { id: number; companyId: number | null; eventKey: string; attempts: number; payload: unknown; eventType: string | null }
+const MAX_META_ATTEMPTS = 5
+const META_LEASE_MS = 120_000
+class PermanentMetaError extends Error {}
+class LostMetaLease extends Error {}
+
+async function verifyJobClinic(db: Pick<typeof prisma, 'empresa'>, event: InboxRow, job: MetaJob) {
+  const company = event.companyId ? await db.empresa.findFirst({
+    where: { id: event.companyId, isActive: true, metaPhoneNumberId: job.phoneNumberId }, select: metaCompanySelection,
+  }) : null
+  if (!company || (company.metaWabaId && company.metaWabaId !== job.wabaId)) throw new PermanentMetaError('Conexão Meta alterada.')
+  return company
+}
+
+type MetaInboxLane = 'message' | 'media' | 'activity'
+export async function processMetaInbox(db = prisma, options: { now?: Date; resolveMedia?: MetaMediaResolver; lane?: MetaInboxLane } = {}) {
+  const now = options.now ?? new Date()
+  const base = { provider: 'meta', eventKey: { startsWith: META_INBOX_PREFIX } }
+  const laneFilter = options.lane === 'message' ? { notIn: ['message.media', 'message.activity', 'message.bot'] }
+    : options.lane === 'activity' ? { in: ['message.activity', 'message.bot'] }
+      : options.lane === 'media' ? { equals: 'message.media' } : undefined
+  const due = { ...base, eventType: laneFilter, OR: [
+    { status: 'pending', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+    { status: 'processing', leaseUntil: { lte: now } },
+  ] }
+  const candidates = await db.whatsAppWebhookEvent.findMany({
+    where: due, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 20,
+    select: { id: true, companyId: true, eventKey: true, eventType: true, attempts: true, payload: true },
+  })
+
+  const process = async (event: InboxRow) => {
+    const token = randomUUID()
+    const claimedAt = options.now ?? new Date()
+    const leaseUntil = new Date(+claimedAt + META_LEASE_MS)
+    const claim = await db.whatsAppWebhookEvent.updateMany({
+      where: { ...due, id: event.id, attempts: event.attempts },
+      data: { status: 'processing', leaseToken: token, leaseUntil, attempts: { increment: 1 } },
+    })
+    if (!claim.count) return
+    const owns = { id: event.id, leaseToken: token }
+    const job = event.payload as MetaJob
+    try {
+      if (event.attempts >= MAX_META_ATTEMPTS) throw new PermanentMetaError('Tentativas esgotadas após interrupção.')
+      // The network and filesystem are never used in the transaction that inserts inbound messages.
+      let attachment: MetaMediaAttachment | undefined
+      if (job.kind === 'media') {
+        const company = await verifyJobClinic(db, event, job)
+        attachment = await (options.resolveMedia || resolveMetaMedia)({ companyId: company.id, ...job.descriptor })
+      }
+      await db.$transaction(async tx => {
+        const company = await verifyJobClinic(tx, event, job)
+        const enqueueChild = async (payload: MetaMediaJob | MetaActivityJob | MetaBotJob) => {
+          const kind = payload.kind
+          await tx.whatsAppWebhookEvent.createMany({ skipDuplicates: true, data: [{
+            companyId: company.id, provider: 'meta', eventKey: `${event.eventKey}:${kind}`, eventType: `message.${kind}`, payload,
+          }] })
         }
-
-        try {
-          const errorInfo = statusEvent?.errors?.[0]
-          const errorDetails = errorInfo?.error_data?.details || errorInfo?.details || null
-          const errorMessage = [errorInfo?.title || errorInfo?.message || null, errorDetails]
-            .filter(Boolean)
-            .join(': ')
+        if (job.kind === 'media') {
+          const target = await tx.mensagem.findFirst({ where: { id: job.messageId, conversation: { companyId: company.id } }, select: { id: true, rawJson: true } })
+          if (!target) throw new PermanentMetaError('Mensagem do anexo não encontrada.')
+          await tx.mensagem.update({ where: { id: target.id }, data: { rawJson: {
+            ...(target.rawJson as object || {}), mediaUrl: attachment!.mediaUrl, mediaType: attachment!.mediaType, mediaState: 'ready',
+          } } })
+        } else if (job.kind === 'activity') {
+          const lead = await tx.lead.findFirst({ where: { id: job.leadId, companyId: company.id }, select: { id: true } })
+          if (!lead) throw new PermanentMetaError('Lead da atividade não encontrado.')
+          await tx.leadActivity.create({ data: { leadId: lead.id, content: job.content, type: 'sistema', createdBy: 'Sistema' } })
+        } else if (job.kind === 'bot') {
+          await tx.$executeRaw`
+            INSERT INTO bot_runs(company_id, agent_id, conversation_id, message_id, updated_at)
+            SELECT e.id, a.id, c.id, m.id, CURRENT_TIMESTAMP
+            FROM mensagens m
+            JOIN conversas c ON c.id = m.conversation_id
+            JOIN empresas e ON e.id = c.company_id
+            JOIN agentes_ia a ON a.company_id = e.id
+            JOIN bot_configuracoes b ON b.agent_id = a.id
+            LEFT JOIN bot_sessions s ON s.conversation_id = c.id
+            WHERE m.id = ${job.messageId} AND e.id = ${company.id} AND e.is_active
+              AND e.whatsapp_provider = 'meta' AND m.sender::text = 'cliente' AND m.provider_message_id IS NOT NULL
+              AND a.is_active AND b.verified_at IS NOT NULL AND m.created_at >= a.activated_at
+              AND COALESCE(s.paused, false) = false
+            ON CONFLICT(message_id) DO NOTHING`
+        } else if (job.kind === 'status') {
+          const status = job.message
           await updateWhatsAppMessageStatus({
-            providerMessageId,
-            status,
-            errorCode: errorInfo?.code ? String(errorInfo.code) : null,
-            errorMessage: errorMessage || null,
-            occurredAt: statusEvent?.timestamp
-              ? new Date(Number(statusEvent.timestamp) * 1000)
-              : new Date(),
-          })
-          await db.whatsAppWebhookEvent.update({
-            where: { eventKey },
-            data: { status: 'processed', processedAt: new Date(), errorMessage: null },
-          })
-          summary.processed += 1
-        } catch (error) {
-          await failMetaWebhookEvent(db, eventKey, error)
-          throw error
-        }
-      }
-
-      for (const msg of messages) {
-        if (msg.type === 'status') continue
-
-        const outgoingPhone = getMetaEchoPhone(msg, contacts)
-        const incomingPhone = normalizePhone(msg.from || '')
-        const phone = isMessageEchoField ? outgoingPhone : incomingPhone
-        if (!phone) {
-          console.warn('[Webhook/Meta] Mensagem sem telefone de contato.', {
-            field: change.field,
-            messageId: msg.id || null,
-            messageKeys: Object.keys(msg || {}),
-            contacts,
-          })
-          summary.ignored += 1
-          continue
-        }
-
-        const eventDirection = isMessageEchoField ? 'echo' : 'message'
-        const eventKey = `meta:${eventDirection}:${msg.id || `${phone}:${msg.timestamp || ''}`}`
-        const shouldProcess = await beginMetaWebhookEvent(db, {
-          companyId: empresa.id,
-          eventKey,
-          eventType: isMessageEchoField ? 'message.sent_from_phone' : 'message.received',
-          payload: msg,
-        })
-        if (!shouldProcess) {
-          summary.duplicates += 1
-          continue
-        }
-
-        try {
-          const contactInfo = contacts.find((contact: any) => normalizePhone(contact.wa_id) === phone)
-          const pushName = contactInfo?.profile?.name || ''
-          const avatarUrl = getMetaContactAvatar(contactInfo, msg)
-          const messageText = getMetaText(msg)
-          const mediaDescriptor = getMetaMediaDescriptor(msg)
-          const attachment = mediaDescriptor
-            ? await (dependencies.resolveMedia || resolveMetaMedia)({
-              companyId: empresa.id,
-              ...mediaDescriptor,
-            })
-            : null
-
-          const processMessage = isMessageEchoField ? processOutgoingMessage : processIncomingMessage
-          const result = await processMessage({
-            companyId: empresa.id,
-            ownerId: empresa.ownerId,
-            phone,
-            pushName,
-            messageText,
-            rawPayload: msg,
-            origin: 'WhatsApp Official',
-            providerMessageId: msg.id || null,
-            mediaUrl: attachment?.mediaUrl || null,
-            mediaType: attachment?.mediaType || null,
-            providerMediaType: mediaDescriptor?.providerMediaType || null,
-            messageAt: getMetaTimestamp(msg),
-            avatarUrl,
-          }, db)
-          if (result.action === 'ignored') {
-            throw new Error(`Mensagem ignorada: ${result.reason || 'motivo desconhecido'}.`)
+            companyId: company.id, providerMessageId: status.id, status: status.status,
+            errorCode: status.errors?.[0]?.code ? String(status.errors[0].code) : null,
+            occurredAt: getMetaTimestamp(status) || new Date(job.receivedAt),
+          }, tx)
+        } else {
+          if (!job.phone || !company.ownerId) throw new Error('Clínica sem proprietário ou mensagem sem contato válido.')
+          await tx.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(hashtextextended(${`meta-contact:${company.id}:${job.phone}`}, 0))`
+          if (job.kind === 'message') await tx.$queryRaw`SELECT set_config('sellclin.meta_inbox_ingest', 'on', true)`
+          const message = job.message
+          const descriptor = getMetaMediaDescriptor(message)
+          const persist = job.kind === 'echo' ? processOutgoingMessage : processIncomingMessage
+          const saved = await persist({
+            companyId: company.id, ownerId: company.ownerId, phone: job.phone, pushName: job.name || '', avatarUrl: job.avatar,
+            messageText: getMetaText(message), origin: 'WhatsApp Official', providerMessageId: typeof message.id === 'string' ? message.id : null,
+            messageAt: getMetaTimestamp(message) || new Date(job.receivedAt), deferActivity: true,
+            rawPayload: descriptor ? { ...message, mediaState: 'pending', mediaType: descriptor.mediaType, providerMediaType: descriptor.providerMediaType, isSticker: descriptor.providerMediaType === 'sticker' } : message,
+          }, tx)
+          if (!saved.messageId) throw new Error('Mensagem não persistida.')
+          const address = { phoneNumberId: job.phoneNumberId, wabaId: job.wabaId }
+          if (descriptor && saved.action !== 'duplicate_message') await enqueueChild({ ...address, kind: 'media', messageId: saved.messageId, descriptor })
+          if (job.kind === 'message' && saved.action !== 'duplicate_message' && saved.leadId) {
+            if (message.id) await enqueueChild({ ...address, kind: 'bot', messageId: saved.messageId })
+            await enqueueChild({ ...address, kind: 'activity', leadId: saved.leadId,
+              content: saved.action === 'created' ? 'Lead criado automaticamente via WhatsApp Official.' : 'Nova mensagem recebida via WhatsApp Official.' })
           }
-          await db.whatsAppWebhookEvent.update({
-            where: { eventKey },
-            data: { status: 'processed', processedAt: new Date(), errorMessage: null },
-          })
-          console.log(`[Webhook/Meta] Mensagem ${msg.id || eventKey} salva na clinica #${empresa.id}.`)
-          summary.processed += 1
-        } catch (error) {
-          await failMetaWebhookEvent(db, eventKey, error)
-          throw error
         }
-      }
+        const completed = await tx.whatsAppWebhookEvent.updateMany({ where: owns,
+          data: { status: 'processed', processedAt: new Date(), nextAttemptAt: null, errorMessage: null, leaseToken: null, leaseUntil: null } })
+        if (!completed.count) throw new LostMetaLease()
+      }, { timeout: 15_000 })
+    } catch (error) {
+      if (error instanceof LostMetaLease) return
+      const terminal = error instanceof PermanentMetaError || event.attempts + 1 >= MAX_META_ATTEMPTS
+      const code = error instanceof PermanentMetaError ? 'CONNECTION_OR_TARGET_INVALID' : job.kind === 'media' ? 'MEDIA_UNAVAILABLE' : 'PERSISTENCE_FAILED'
+      await db.$transaction(async tx => {
+        const updated = await tx.whatsAppWebhookEvent.updateMany({ where: owns, data: {
+          status: terminal ? 'failed' : 'pending',
+          nextAttemptAt: terminal ? null : new Date(+claimedAt + 15_000 * 2 ** event.attempts),
+          errorMessage: code, leaseToken: null, leaseUntil: null,
+        } })
+        if (updated.count && terminal && job.kind === 'media' && event.companyId) {
+          const target = await tx.mensagem.findFirst({ where: { id: job.messageId, conversation: { companyId: event.companyId } }, select: { id: true, rawJson: true } })
+          if (target) await tx.mensagem.update({ where: { id: target.id }, data: { rawJson: { ...(target.rawJson as object || {}), mediaState: 'failed' } } })
+        }
+      })
+      if (terminal) console.error('[Webhook/Meta] Evento com falha definitiva', { eventId: event.id, companyId: event.companyId, code })
     }
   }
 
-  return summary
+  // Keep attachments isolated from message delivery while bounding concurrent provider downloads.
+  const media = candidates.filter(event => event.eventType === 'message.media')
+  const inbound = candidates.filter(event => event.eventType !== 'message.media')
+  await Promise.all([
+    (async () => { for (const event of inbound) await process(event) })(),
+    (async () => { for (const event of media) await process(event) })(),
+  ])
+}
+
+export function startMetaInboxWorker() {
+  const running = new Set<MetaInboxLane>()
+  let lastQueueCheck = 0
+  const tick = async (lane: MetaInboxLane) => {
+    if (running.has(lane)) return
+    running.add(lane)
+    try {
+      await processMetaInbox(prisma, { lane })
+      const now = Date.now()
+      if (lane === 'message' && now - lastQueueCheck > 60_000) {
+        lastQueueCheck = now
+        const stuck = await prisma.whatsAppWebhookEvent.count({ where: {
+          provider: 'meta', eventKey: { startsWith: META_INBOX_PREFIX }, status: { in: ['pending', 'processing'] },
+          eventType: 'message.received', createdAt: { lt: new Date(now - 300_000) },
+        } })
+        if (stuck) console.warn('[Webhook/Meta] Fila de mensagens com atraso superior a cinco minutos', { count: stuck })
+      }
+    } catch {
+      console.error('[Webhook/Meta] Falha no processamento da fila.', { lane })
+    } finally {
+      running.delete(lane)
+    }
+  }
+  const lanes: MetaInboxLane[] = ['message', 'media', 'activity']
+  const run = () => { for (const lane of lanes) void tick(lane) }
+  run()
+  return setInterval(run, 2500).unref()
 }

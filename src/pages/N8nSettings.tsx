@@ -7,7 +7,16 @@ import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 
 function unwrap(r: any) { if (!r.success) throw new Error(r.error?.message || 'Não foi possível concluir.'); return r.data }
-const empty = { executionMode: 'n8n', n8nWebhookUrl: '', n8nSecret: '', n8nTimeoutSeconds: 60, hasN8nSecret: false, verifiedAt: null, playgroundAt: null }
+const empty = { executionMode: 'n8n', n8nWebhookUrl: '', n8nSecret: '', n8nTimeoutSeconds: 60, hasN8nSecret: false, verifiedAt: null, playgroundAt: null, contractVersion: '1.0', externalKnowledge: false, eventWebhookUrl: '', eventWebhookSecret: '', eventIncludePhone: false }
+const initialRules = {
+  timezone: 'America/Sao_Paulo',
+  periods: {
+    morning: { start: '00:00', end: '12:00' },
+    afternoon: { start: '12:00', end: '18:00' },
+    evening: { start: '18:00', end: '23:59' },
+  },
+  specialists: [], services: [], holidays: [], blocks: [],
+}
 export default function N8nSettings() {
   const { toast } = useToast()
   const [agent, setAgent] = useState<any>(null)
@@ -24,6 +33,7 @@ export default function N8nSettings() {
   const [chat, setChat] = useState<{ role: string; content: string }[]>([])
   const [state, setState] = useState({})
   const [handoff, setHandoff] = useState(false)
+  const [bookingRules, setBookingRules] = useState<string | null>(null)
   function resetChat() { setChat([]); setState({}); setHandoff(false); setApproved(false) }
   async function select(item: any, c?: any) {
     const settings = c || unwrap(await aiAgentsApi.getConfig(item.id))
@@ -93,6 +103,46 @@ export default function N8nSettings() {
       {choices.length > 1 && <label className="grid gap-2 text-sm">Conexão existente<select disabled={busy} className="rounded-lg border bg-background p-3" value={agent?.id || ''} onChange={e => { if (!dirty || window.confirm('Descartar alterações não salvas?')) void act(() => select(choices.find(c => c.id === Number(e.target.value)))) }}>{choices.map(c => <option key={c.id} value={c.id}>{c.name}{c.isActive ? ' · Ativo' : ''}</option>)}</select></label>}
       {actionError && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{actionError}</div>}
       <WorkflowConnection config={config} dirty={dirty} busy={busy} n8nOnly change={change} test={() => void act(async () => { unwrap(await aiAgentsApi.testKey(agent.id)); setConfig((c: any) => ({ ...c, verifiedAt: new Date().toISOString() })); toast({ title: 'Workflow validado' }) })} />
+      <section className="space-y-4 rounded-xl border bg-card p-5">
+        <label className="grid gap-2 text-sm">Versão do contrato
+          <select className="w-fit rounded-md border bg-background p-2" value={config.contractVersion} disabled={busy} onChange={e => change('contractVersion', e.target.value)}>
+            <option value="1.0">1.0</option><option value="2.0">2.0</option>
+          </select>
+        </label>
+        {config.contractVersion === '2.0' && <>
+          <label className="flex gap-2 text-sm"><input type="checkbox" disabled={busy} checked={config.externalKnowledge} onChange={e => change('externalKnowledge', e.target.checked)} />Aceitar referências do RAG externo deste agente</label>
+          <label className="flex gap-2 text-sm"><input type="checkbox" disabled={busy} checked={Boolean(config.agendaAccess?.patientRead)} onChange={e => change('agendaAccess', { ...config.agendaAccess, patientRead: e.target.checked })} />Permitir consultar agendamentos do paciente da conversa</label>
+          <label className="flex gap-2 text-sm"><input type="checkbox" disabled={busy} checked={Boolean(config.agendaAccess?.nativeSdrTask)} onChange={e => change('agendaAccess', { ...config.agendaAccess, nativeSdrTask: e.target.checked })} />Criar tarefa da SDR no SellClin após a confirmação</label>
+          <label className="grid gap-2 text-sm">IDs dos serviços liberados (separados por espaço)
+            <Input key={agent?.id || 'new'} defaultValue={config.agendaAccess?.serviceIds?.join(' ') || ''} disabled={busy}
+              placeholder="Em branco libera o catálogo ativo"
+              onChange={e => change('agendaAccess', { ...config.agendaAccess, serviceIds: e.target.value.trim() ? e.target.value.trim().split(/\s+/).map(Number) : undefined })} />
+          </label>
+          <label className="grid gap-2 text-sm">URL do webhook de eventos de agenda
+            <Input type="url" value={config.eventWebhookUrl} disabled={busy} onChange={e => change('eventWebhookUrl', e.target.value)} />
+          </label>
+          {config.eventWebhookUrl && <>
+            <label className="grid gap-2 text-sm">Token do webhook de confirmação
+              <Input type="password" autoComplete="new-password" value={config.eventWebhookSecret} disabled={busy} placeholder={config.hasEventWebhookSecret ? 'Token salvo com segurança' : ''} onChange={e => change('eventWebhookSecret', e.target.value)} />
+            </label>
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={config.eventIncludePhone} disabled={busy} onChange={e => change('eventIncludePhone', e.target.checked)} />Incluir telefone na confirmação para contato da SDR</label>
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={Boolean(config.appointmentFollowUp)} disabled={busy}
+              onChange={e => change('appointmentFollowUp', e.target.checked ? {} : null)} />Configurar lembretes e acompanhamento</label>
+            {config.appointmentFollowUp && <div className="grid gap-3 sm:grid-cols-3">
+              {([['previousDay', 'No dia anterior'], ['sameDay', 'No dia da consulta'], ['afterCompleted', 'No dia seguinte à consulta concluída']] as const).map(([key, label]) =>
+                <label className="grid gap-1 text-sm" key={key}>{label}
+                  <Input type="time" value={config.appointmentFollowUp[key] || ''} disabled={busy} onChange={e => change('appointmentFollowUp', { ...config.appointmentFollowUp, [key]: e.target.value || null })} />
+                </label>)}
+              <label className="grid gap-1 text-sm sm:col-span-3">Mensagem aprovada para falha do workflow
+                <Input maxLength={1000} value={config.appointmentFollowUp.fallbackReply || ''} disabled={busy} onChange={e => change('appointmentFollowUp', { ...config.appointmentFollowUp, fallbackReply: e.target.value || undefined })} />
+              </label>
+              <label className="grid gap-1 text-sm sm:col-span-3">ID do template aprovado de lembrete da Meta
+                <Input type="number" min="1" value={config.appointmentFollowUp.reminderTemplateId || ''} disabled={busy} onChange={e => change('appointmentFollowUp', { ...config.appointmentFollowUp, reminderTemplateId: e.target.value ? Number(e.target.value) : undefined })} />
+              </label>
+            </div>}
+          </>}
+        </>}
+      </section>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{dirty ? 'Alterações não salvas. Salvar desativa este atendimento até você validá-lo novamente.' : 'O token salvo não volta a ser exibido.'}</p><Button disabled={busy || !config.n8nWebhookUrl || (!config.hasN8nSecret && !config.n8nSecret) || (!dirty && Boolean(agent))} onClick={() => void act(save)}><Save className="mr-2 h-4 w-4" />Salvar conexão</Button></div>
       {agent && config.hasN8nSecret && <section className="space-y-3 rounded-xl border bg-card p-5">
         <h3 className="font-semibold">Consulta de agenda pelo n8n</h3>
@@ -106,6 +156,24 @@ export default function N8nSettings() {
           {config.hasAgendaToken && <Button variant="outline" disabled={busy || dirty} onClick={() => void revokeAgendaToken()}>Revogar token de agenda</Button>}
         </div>
       </section>}
+      <section className="space-y-3 rounded-xl border bg-card p-5">
+        <h3 className="font-semibold">Regras de agenda da clínica</h3>
+        <p className="text-sm text-muted-foreground">Ao salvar, a agenda automática só oferece serviços vinculados a especialistas com escala cadastrada. A agenda manual sinaliza exceções.</p>
+        {bookingRules === null ? <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
+          setBookingRules(JSON.stringify(unwrap(await aiAgentsApi.getBookingRules()) || initialRules, null, 2))
+        })}>Carregar regras</Button> : <>
+          <label className="grid gap-2 text-sm">Configuração JSON
+            <textarea className="min-h-64 rounded-md border bg-background p-3 font-mono text-sm" value={bookingRules} disabled={busy} onChange={e => setBookingRules(e.target.value)} spellCheck={false} />
+          </label>
+          <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
+            let rules: unknown
+            try { rules = JSON.parse(bookingRules) } catch { throw new Error('Confira o formato JSON das regras de agenda.') }
+            const result = unwrap(await aiAgentsApi.saveBookingRules(rules))
+            setBookingRules(JSON.stringify(result, null, 2))
+            toast({ title: 'Regras de agenda salvas' })
+          })}>Salvar regras de agenda</Button>
+        </>}
+      </section>
       <section className="space-y-4 rounded-xl border bg-card p-5"><h3 className="flex items-center gap-2 font-semibold"><FlaskConical className="h-4 w-4" />Teste de conversa</h3><p className="text-sm text-muted-foreground">Depois de salvar, envie uma mensagem. A conexão será validada automaticamente no primeiro envio. Esta simulação não envia WhatsApp nem altera o CRM. O workflow deve respeitar o modo de teste.</p>
         <div aria-live="polite" className="max-h-80 min-h-24 space-y-3 overflow-auto rounded-lg bg-muted/30 p-3">{chat.length === 0 && <p className="text-sm text-muted-foreground">Envie uma mensagem para conferir o retorno do workflow.</p>}{chat.map((m, i) => <p key={i} className={`whitespace-pre-wrap rounded-lg border p-3 text-sm ${m.role === 'user' ? 'ml-8 bg-primary/5' : 'mr-8 bg-background'}`}><strong>{m.role === 'user' ? 'Você' : 'n8n'}: </strong>{m.content}</p>)}</div>
         {handoff && <p className="text-sm text-amber-700">O workflow transferiu esta conversa à equipe. Reinicie para testar novamente.</p>}

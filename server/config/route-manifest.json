@@ -125,6 +125,16 @@
     ]
   },
   {
+    "method": "GET",
+    "path": "/api/agentes-ia/:id/agenda/diagnostico",
+    "source": "server/routes/agentes-ia.ts",
+    "guards": [
+      "auth()",
+      "requireModule('conversas')",
+      "manage"
+    ]
+  },
+  {
     "method": "DELETE",
     "path": "/api/agentes-ia/:id/agenda/token",
     "source": "server/routes/agentes-ia.ts",
@@ -217,11 +227,44 @@
     ]
   },
   {
+    "method": "PUT",
+    "path": "/api/agentes-ia/agenda/conversas/:conversationId/follow-up",
+    "source": "server/routes/agentes-ia.ts",
+    "guards": [
+      "auth()",
+      "requireModule('conversas')",
+      "manage",
+      "requireModule('agendamentos')"
+    ]
+  },
+  {
     "method": "GET",
     "path": "/api/agentes-ia/agenda/disponibilidade",
     "source": "server/routes/agentes-ia.ts",
     "guards": [
       "agendaLimit"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/agentes-ia/agenda/regras",
+    "source": "server/routes/agentes-ia.ts",
+    "guards": [
+      "auth()",
+      "requireModule('conversas')",
+      "manage",
+      "requireModule('agendamentos')"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/agentes-ia/agenda/regras",
+    "source": "server/routes/agentes-ia.ts",
+    "guards": [
+      "auth()",
+      "requireModule('conversas')",
+      "manage",
+      "requireModule('agendamentos')"
     ]
   },
   {
@@ -253,6 +296,30 @@
       "requireModule('conversas')",
       "manage",
       "aiLimit"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/agentes-ia/v2/agenda/agendamentos",
+    "source": "server/routes/agentes-ia.ts",
+    "guards": [
+      "agendaLimit"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/agentes-ia/v2/agenda/catalogo",
+    "source": "server/routes/agentes-ia.ts",
+    "guards": [
+      "agendaLimit"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/agentes-ia/v2/agenda/disponibilidade",
+    "source": "server/routes/agentes-ia.ts",
+    "guards": [
+      "agendaLimit"
     ]
   },
   {
@@ -2209,6 +2276,22 @@
   {
     "method": "POST",
     "path": "/api/whatsapp/meta/disconnect",
+    "source": "server/routes/whatsapp-meta.ts",
+    "guards": [
+      "...ownerOnly"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/whatsapp/meta/inbox",
+    "source": "server/routes/whatsapp-meta.ts",
+    "guards": [
+      "...ownerOnly"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/whatsapp/meta/inbox/:id/retry",
     "source": "server/routes/whatsapp-meta.ts",
     "guards": [
       "...ownerOnly"

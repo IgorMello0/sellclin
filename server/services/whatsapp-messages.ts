@@ -131,21 +131,25 @@ export async function sendMetaTemplateMessage(input: {
 const STATUS_ORDER: Record<string, number> = { pending: 0, sent: 1, delivered: 2, read: 3, failed: 4 }
 
 export async function updateWhatsAppMessageStatus(input: {
+  companyId: number
   providerMessageId: string
   status: string
   errorCode?: string | null
   errorMessage?: string | null
   occurredAt?: Date
-}) {
+}, db: Pick<typeof prisma, 'mensagem' | 'campaignRecipient' | 'messageCampaign'> = prisma) {
   const status = String(input.status || '').toLowerCase()
   if (!input.providerMessageId || !(status in STATUS_ORDER)) return
   const occurredAt = input.occurredAt || new Date()
 
-  const message = await prisma.mensagem.findFirst({ where: { providerMessageId: input.providerMessageId } })
+  const message = await db.mensagem.findFirst({ where: {
+    providerMessageId: input.providerMessageId,
+    conversation: { companyId: input.companyId },
+  } })
   if (message) {
     const current = String(message.deliveryStatus || 'pending').toLowerCase()
     if (status === 'failed' || STATUS_ORDER[status] >= (STATUS_ORDER[current] ?? 0)) {
-      await prisma.mensagem.update({
+      await db.mensagem.update({
         where: { id: message.id },
         data: {
           deliveryStatus: status,
@@ -162,11 +166,14 @@ export async function updateWhatsAppMessageStatus(input: {
     }
   }
 
-  const recipient = await prisma.campaignRecipient.findFirst({ where: { providerMessageId: input.providerMessageId } })
+  const recipient = await db.campaignRecipient.findFirst({ where: {
+    providerMessageId: input.providerMessageId,
+    campaign: { companyId: input.companyId },
+  } })
   if (recipient) {
     const current = String(recipient.status).toLowerCase()
     if (status === 'failed' || STATUS_ORDER[status] >= (STATUS_ORDER[current] ?? 0)) {
-      await prisma.campaignRecipient.update({
+      await db.campaignRecipient.update({
         where: { id: recipient.id },
         data: {
           status: status as any,
@@ -182,14 +189,14 @@ export async function updateWhatsAppMessageStatus(input: {
       })
 
       const [sentCount, failedCount] = await Promise.all([
-        prisma.campaignRecipient.count({
+        db.campaignRecipient.count({
           where: { campaignId: recipient.campaignId, status: { in: ['sent', 'delivered', 'read'] } },
         }),
-        prisma.campaignRecipient.count({
+        db.campaignRecipient.count({
           where: { campaignId: recipient.campaignId, status: 'failed' },
         }),
       ])
-      await prisma.messageCampaign.update({
+      await db.messageCampaign.update({
         where: { id: recipient.campaignId },
         data: { sentCount, failedCount },
       })

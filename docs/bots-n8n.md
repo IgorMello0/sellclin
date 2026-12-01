@@ -12,6 +12,8 @@ Importe `public/examples/sellclin-n8n.json`. No Webhook, configure Header Auth c
 
 O teste de conexão envia dados fictícios. O Playground envia o texto digitado, contexto e catálogo da clínica; não grava ações no SellClin. O workflow é um sistema externo: seu responsável precisa respeitar `mode=connection_test` e `mode=playground`, evitando efeitos externos. A interface informa esse compartilhamento. Não cadastre credenciais de WhatsApp no workflow.
 
+O contrato padrão é o **1.0**. Para configurar o contrato 2.0, a escala da Bucco ou a entrega de confirmações à SDR, consulte [Integração SellClin AI com n8n](sellclin-ai-integracao.md).
+
 ## Contrato 1.0
 
 POST JSON autenticado. Cabeçalhos `X-SellClin-Event-Id` e `X-SellClin-Schema-Version`. O corpo contém `schemaVersion`, `eventId`, `sentAt`, `mode` (live/playground/connection_test), `bot` (name/instructions/knowledge), `clinic` (timezone/currentDate), `contact` (phone real em live e fictício nos testes), `message.text`, `history` (até 14 mensagens com role customer/assistant), `state`, `capabilities`, `qualificationFields`, `services` e `specialists`. Campos opcionais podem estar ausentes no teste de conexão. Não há credenciais ou identificador de outra clínica no corpo.

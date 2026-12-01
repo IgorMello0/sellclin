@@ -33,6 +33,7 @@ import { Check, ChevronsUpDown, Loader2, Plus, Clock, AlertCircle } from "lucide
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { clientsApi, catalogsApi, appointmentsApi, professionalsApi, usuariosApi, empresasApi } from "@/lib/api";
+import { fromZonedTime } from 'date-fns-tz';
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -78,6 +79,7 @@ export function NewAppointmentModal({
   const [services, setServices] = useState<any[]>([]);
   const [companyProfessionals, setCompanyProfessionals] = useState<any[]>([]);
   const [availableSlots, setAvailableSlots] = useState<string[]>([]);
+  const [bookingTimezone, setBookingTimezone] = useState('America/Sao_Paulo');
 
   // Form state
   const [selectedProfessionalId, setSelectedProfessionalId] = useState<string>("");
@@ -238,6 +240,7 @@ export function NewAppointmentModal({
         isUsuario
       );
       if (res.success && res.data) {
+        setBookingTimezone(res.timezone || 'America/Sao_Paulo');
         setAvailableSlots(res.data);
       } else {
         setAvailableSlots([]);
@@ -264,7 +267,7 @@ export function NewAppointmentModal({
 
     setLoading(true);
     try {
-      const startDateTime = new Date(`${date}T${time}:00`);
+      const startDateTime = fromZonedTime(`${date}T${time}:00`, bookingTimezone);
       const endDateTime = new Date(startDateTime.getTime() + serviceDuration * 60000);
 
       const selectedProf = companyProfessionals.find(p => p._selectionKey === selectedProfessionalId);
@@ -273,7 +276,7 @@ export function NewAppointmentModal({
         return;
       }
 
-      const response = await appointmentsApi.create({
+      const request = {
         professionalId: !selectedProf._isUsuario ? Number(selectedProf.id) : undefined,
         especialistaId: selectedProf._isUsuario ? Number(selectedProf.id) : undefined,
         sdrId: selectedSdrId !== "none" ? Number(selectedSdrId) : undefined,
@@ -289,7 +292,16 @@ export function NewAppointmentModal({
           consultationAmount: Number(consultationAmount),
           consultationPaymentMethod,
         } : {}),
-      });
+      };
+      let response = await appointmentsApi.create(request);
+      if (response.error?.reason === 'schedule_conflict') {
+        const message = response.error.message;
+        if (!response.error.canOverride || !window.confirm(`${message}\n\nSalvar como exceção de agenda?`)) {
+          toast({ title: "Conflito com a escala", description: message, variant: "destructive" });
+          return;
+        }
+        response = await appointmentsApi.create({ ...request, overrideSchedule: true });
+      }
 
       if (response.success) {
         toast({ title: "Sucesso!", description: "Agendamento criado com sucesso." });
@@ -297,7 +309,7 @@ export function NewAppointmentModal({
         onOpenChange(false);
         resetForm();
       } else {
-        if (response.error?.code === 409) {
+        if (response.error?.code === 409 && response.error?.reason !== 'schedule_conflict') {
           toast({ title: "Conflito de Horário", description: "Este horário já foi ocupado. Recarregue os slots disponíveis.", variant: "destructive" });
           loadAvailableSlots();
           return;

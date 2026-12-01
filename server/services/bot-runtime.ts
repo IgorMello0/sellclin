@@ -3,6 +3,7 @@ import { canCompanyAccessModule } from './billing.js'
 import { prepareBotTurn } from './bot-turn.js'
 import { sendBotWhatsApp } from './bot-whatsapp.js'
 import { confirmBotAppointment } from './bot-agenda.js'
+import { agendaAccess } from './bot-agenda-access.js'
 import { syncAppointmentToGoogle } from './google-calendar.js'
 import { BotProviderError } from './bot-provider.js'
 import { botConnectionReady } from './bot-n8n.js'
@@ -60,6 +61,11 @@ export async function processBotRun(id: number, deps = botDependencies) {
     const conversation = await db.conversa.findFirst({ where: { id: run.conversationId, companyId: run.companyId }, include: { botSession: true } })
     const message = await db.mensagem.findFirst({ where: { id: run.messageId, conversationId: run.conversationId, sender: 'cliente' } })
     if (!botConnectionReady(config) || !config.verifiedAt || !conversation || !message || !agent.activatedAt || message.createdAt < agent.activatedAt || conversation.status === 'RESOLVED') throw new Error('bot_unavailable')
+    const mediaState = message.rawJson?.mediaState
+    if (config.executionMode === 'n8n' && mediaState === 'pending' && Date.now() - new Date(run.createdAt).getTime() < 90_000) {
+      await db.botRun.updateMany({ where: { id, status: 'processing' }, data: { status: 'pending' } })
+      return
+    }
     if (!(await deps.access(run.companyId, 'conversas')).hasAccess) throw new Error('subscription_unavailable')
     if (config.bookingEnabled && !(await deps.access(run.companyId, 'agendamentos')).hasAccess) config.bookingEnabled = false
     if (config.qualifyEnabled && !(await deps.access(run.companyId, 'funnel')).hasAccess) config.qualifyEnabled = false
@@ -78,8 +84,9 @@ export async function processBotRun(id: number, deps = botDependencies) {
     const recent = await db.mensagem.findMany({ where: { conversationId: run.conversationId, id: { lt: message.id } }, orderBy: { id: 'desc' }, take: 14 })
     const history = recent.reverse().map((m: any) => ({ role: m.sender === 'cliente' ? 'user' as const : 'assistant' as const, content: m.content }))
     const rawMedia = botMediaType(message)
-    const media = config.executionMode === 'n8n' ? await (deps.media || resolveBotMedia)(message, run.companyId, db).catch(() => { throw new BotProviderError('workflow_media_unavailable') }) : null
-    const prepared = rawMedia && config.executionMode !== 'n8n' ? { reply: 'Recebi seu arquivo. Vou encaminhá-lo para a equipe da clínica.', handoff: 'media_requires_human', state: {}, fields: {}, confirmSlot: null, inputTokens: 0, outputTokens: 0, httpStatus: undefined, decisionAction: 'handoff' }
+    const attachmentUnavailable = rawMedia && (mediaState === 'failed' || mediaState === 'pending')
+    const media = config.executionMode === 'n8n' && !attachmentUnavailable ? await (deps.media || resolveBotMedia)(message, run.companyId, db).catch(() => { throw new BotProviderError('workflow_media_unavailable') }) : null
+    const prepared = rawMedia && (config.executionMode !== 'n8n' || attachmentUnavailable) ? { reply: 'Recebi seu arquivo. Vou encaminhar a conversa para a equipe da clínica.', handoff: 'media_requires_human', state: {}, fields: {}, confirmSlot: null, inputTokens: 0, outputTokens: 0, httpStatus: undefined, decisionAction: 'handoff' }
       : await deps.prepare({ agent, config, companyId: run.companyId, conversationId: run.conversationId, eventId: `bot-run-${run.id}`, mode: 'live', providerMessageId: message.providerMessageId || undefined, timestamp: message.createdAt.toISOString(), media: media || undefined, contact: { phone: conversation.phone || undefined }, message: media && message.content === '(midia)' ? '' : message.content, history, state: conversation.botSession?.state || {}, responseCount: conversation.botSession?.responseCount || 0 })
     let appointmentId: number | undefined
     let expectedSession = await db.$transaction(async (tx: any) => {
@@ -88,10 +95,20 @@ export async function processBotRun(id: number, deps = botDependencies) {
       const liveAgent = await tx.agenteIa.findFirst({ where: { id: agent.id, companyId: run.companyId, isActive: true } })
       if (session?.paused || session.runningRunId !== id || session.updatedAt.getTime() !== conversation.botSession.updatedAt.getTime() || !liveAgent || liveAgent.updatedAt.getTime() !== agent.updatedAt.getTime()) throw new Error('human_control')
       if (prepared.confirmSlot) {
-        const booked = await confirmBotAppointment(tx, conversation, prepared.confirmSlot, config)
+        const booked = await confirmBotAppointment(tx, conversation, prepared.confirmSlot, config, prepared.state.eligibility)
         prepared.reply = booked ? `Agendamento confirmado: ${prepared.confirmSlot.label}.` : 'Esse horário não está mais disponível. Informe uma nova data para consultar outros horários.'
-        prepared.state = { collected: prepared.state.collected || {}, flow: prepared.state.flow, ...(booked ? { appointmentId: booked.id } : {}) }
+        prepared.state = { collected: prepared.state.collected || {}, flow: prepared.state.flow, appointmentId: booked?.id ?? prepared.state.appointmentId }
         appointmentId = booked?.id
+      }
+      if (prepared.handoff && prepared.handoffContext) {
+        const { reasonCode, summary, nextStep } = prepared.handoffContext
+        await tx.conversationEvent.create({ data: { conversationId: conversation.id, type: 'bot_handoff_context', metadata: {
+          reasonCode, summary, nextStep, appointmentId: prepared.state.appointmentId ?? null,
+        } } })
+        await tx.conversationNote.create({ data: {
+          conversationId: conversation.id,
+          content: [`Encaminhamento do bot (${reasonCode})`, summary, `Próximo passo: ${nextStep}`, prepared.state.appointmentId ? `Agendamento #${prepared.state.appointmentId}` : ''].filter(Boolean).join('\n'),
+        } })
       }
       if (conversation.leadId && Object.keys(prepared.fields).length) {
         const updatedLead = await tx.lead.updateMany({ where: { id: conversation.leadId, companyId: run.companyId }, data: {
@@ -104,7 +121,7 @@ export async function processBotRun(id: number, deps = botDependencies) {
       return updated.updatedAt
     })
     stage = 'sending'
-    if (appointmentId) await deps.sync(appointmentId).catch(() => undefined)
+    if (appointmentId && (config.executionMode !== 'n8n' || config.contractVersion !== '2.0' || agendaAccess(config).googleSync)) await deps.sync(appointmentId).catch(() => undefined)
     // A committed sending marker means an interrupted send is never replayed blindly.
     const messages = ('messages' in prepared && prepared.messages?.length) ? prepared.messages : [prepared.reply]
     const deliveryDeadline = Date.now() + 120_000

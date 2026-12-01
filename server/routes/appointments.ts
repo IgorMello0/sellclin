@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { createAppointmentSafely, updateAppointmentSafely, AppointmentConflict } from '../services/appointment-booking.js'
+import { createAppointmentSafely, updateAppointmentSafely, AppointmentConflict, AppointmentScheduleConflict, InvalidAppointmentRange, lockAppointmentResource } from '../services/appointment-booking.js'
 import { prisma } from '../prisma.js'
 import { auth, requireModule } from '../middleware/auth.js'
 import { createErrorResponse, createSuccessResponse, parsePagination } from '../utils/response.js'
@@ -14,6 +14,8 @@ import { deleteAppointmentFromGoogle, syncAppointmentToGoogle } from '../service
 import { actionPermissions, hasActionPermission } from '../middleware/action-permissions.js'
 import { resolveOperationStage } from '../services/funnel-operations.js'
 import { stageBehavior } from '../utils/funnel-stages.js'
+import { loadBookingRules, localTime, validCalendarDate } from '../services/clinic-booking-rules.js'
+import { fromZonedTime } from 'date-fns-tz'
 
 export const router = Router()
 router.use(auth(), actionPermissions('agendamentos'))
@@ -21,11 +23,23 @@ router.use(auth(), actionPermissions('agendamentos'))
 const APPOINTMENT_STATUSES = new Set(['agendado', 'confirmado', 'cancelado', 'concluido'])
 
 function parseAppointmentRange(startTime: unknown, endTime: unknown) {
-  if (typeof startTime !== 'string' || typeof endTime !== 'string') return null
+  if (typeof startTime !== 'string' || typeof endTime !== 'string' || !validCalendarDate(startTime.slice(0, 10)) || !validCalendarDate(endTime.slice(0, 10))) return null
   const start = new Date(startTime)
   const end = new Date(endTime)
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return null
   return { start, end }
+}
+
+function scheduleError(error: unknown, res: import('express').Response) {
+  if (error instanceof AppointmentScheduleConflict) {
+    res.status(409).json(createErrorResponse(error.message, 409, { reason: 'schedule_conflict', conflicts: error.conflicts, canOverride: error.canOverride }))
+    return true
+  }
+  if (error instanceof InvalidAppointmentRange) {
+    res.status(400).json(createErrorResponse(error.message, 400))
+    return true
+  }
+  return false
 }
 
 router.get('/', auth(), requireModule('agendamentos'), async (req, res) => {
@@ -172,7 +186,7 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
   try {
     const { professionalId, durationMinutes, isUsuario } = req.query as any
     let { date } = req.query as any
-    if (!professionalId || !date) {
+    if (!professionalId || typeof date !== 'string') {
       return res.status(400).json(createErrorResponse('Parâmetros incompletos', 400))
     }
 
@@ -195,8 +209,10 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
       const [day, month, year] = date.split('/');
       date = `${year}-${month}-${day}`;
     }
+    if (!validCalendarDate(date)) return res.status(400).json(createErrorResponse('Informe uma data válida.', 400))
 
-    const duration = Number(durationMinutes) || 60
+    const duration = Number(durationMinutes ?? 60)
+    if (!Number.isInteger(duration) || duration < 1 || duration > 1440) return res.status(400).json(createErrorResponse('Informe uma duração válida.', 400))
     const SLOT_INTERVAL = 15 // minutos
 
     // Usa sempre a empresa ativa da sessão, nunca a empresa indicada pelo ID recebido.
@@ -212,6 +228,8 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
     }
     openHourStr = company.openHour || openHourStr;
     closeHourStr = company.closeHour || closeHourStr;
+    const rules = await loadBookingRules(prisma, req.user!.companyId!)
+    const timezone = rules?.timezone || 'America/Sao_Paulo'
 
     const [openH, openM] = openHourStr.split(':').map(Number)
     const [closeH, closeM] = closeHourStr.split(':').map(Number)
@@ -220,13 +238,13 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
     const endMinutes = closeH * 60 + closeM
     const totalMinutes = endMinutes - startMinutes
 
-    // Busca todos agendamentos do profissional no dia usando fuso de Brasília (UTC-3)
-    const dayStart = new Date(`${date}T00:00:00.000-03:00`)
-    const dayEnd   = new Date(`${date}T23:59:59.999-03:00`)
+    const dayStart = fromZonedTime(`${date}T00:00:00.000`, timezone)
+    const dayEnd = fromZonedTime(`${date}T23:59:59.999`, timezone)
     const whereClause: any = {
       companyId: req.user!.companyId,
       status: { not: 'cancelado' },
-      startTime: { gte: dayStart, lte: dayEnd }
+      startTime: { lte: dayEnd },
+      endTime: { gt: dayStart }
     };
     if (isUsuario === 'true') {
       whereClause.especialistaId = parsedProfessionalId;
@@ -249,12 +267,12 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
       const slotHour   = Math.floor(currentMin / 60)
       const slotMinute = currentMin % 60
       
-      // Cria o objeto de data para este slot específico forçando o fuso -03:00
-      const slotStart = new Date(`${date}T${String(slotHour).padStart(2,'0')}:${String(slotMinute).padStart(2,'0')}:00-03:00`)
+      const localClock = `${String(slotHour).padStart(2,'0')}:${String(slotMinute).padStart(2,'0')}`
+      const slotStart = new Date(localTime(date, localClock, timezone))
       const slotEnd   = new Date(slotStart.getTime() + duration * 60000)
 
       // 1. Restrição de Passado: Não mostrar horários que já passaram se for hoje
-      if (slotStart < now) {
+      if (!Number.isFinite(+slotStart) || slotStart < now) {
         continue;
       }
 
@@ -270,7 +288,7 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
       }
     }
 
-    return res.json(createSuccessResponse(slots))
+    return res.json({ ...createSuccessResponse(slots), timezone })
   } catch (error) {
     return res.status(500).json(createErrorResponse('Erro ao buscar horários disponíveis', 500))
   }
@@ -374,39 +392,8 @@ router.post('/', auth(), requireModule('agendamentos'), async (req, res) => {
       })
       if (!service) return res.status(400).json(createErrorResponse('Serviço inválido para esta clínica', 400))
     }
-    if (sdrId) await assertUserBelongsToCompany(Number(sdrId), req.user?.companyId)
-    if (especialistaId) await assertUserBelongsToCompany(Number(especialistaId), req.user?.companyId)
-
-    // Overbooking Validation
-    const overbookingWhere: any = {
-      companyId: req.user!.companyId,
-      status: { not: 'cancelado' },
-      AND: [
-        { startTime: { lt: range.end } },
-        { endTime: { gt: range.start } }
-      ]
-    };
-    if (req.body.especialistaId) {
-      overbookingWhere.especialistaId = Number(req.body.especialistaId);
-    } else {
-      overbookingWhere.professionalId = professionalId;
-      overbookingWhere.especialistaId = null;
-    }
-
-    const conflicting = status === 'cancelado' ? null : await prisma.appointment.findFirst({ where: overbookingWhere });
-
-    if (conflicting) {
-      return res.status(409).json(createErrorResponse('Este horário já está ocupado para este profissional.', 409));
-    }
-
-    // Update tags if provided
-    if (tags && Array.isArray(tags)) {
-      if (leadId) {
-        await prisma.lead.update({ where: { id: Number(leadId) }, data: { tags } });
-      } else if (clientId) {
-        await prisma.client.update({ where: { id: Number(clientId) }, data: { tags } });
-      }
-    }
+    if (finalSdrId) await assertUserBelongsToCompany(finalSdrId, req.user?.companyId)
+    if (finalEspecialistaId) await assertUserBelongsToCompany(finalEspecialistaId, req.user?.companyId)
 
     const created = await createAppointmentSafely({
       data: { 
@@ -427,7 +414,7 @@ router.post('/', auth(), requireModule('agendamentos'), async (req, res) => {
         sdr: { select: { id: true, name: true,  } },
         especialista: { select: { id: true, name: true,  } }
       }
-    })
+    }, prisma, { override: req.body.overrideSchedule === true, ownerId: req.user?.isCompanyOwner ? req.user.id : undefined, tags: Array.isArray(tags) ? tags : undefined })
 
     // Create consultation payment if provided
     if (consultationAmount && consultationPaymentMethod && Number(consultationAmount) > 0) {
@@ -489,6 +476,7 @@ router.post('/', auth(), requireModule('agendamentos'), async (req, res) => {
     
     res.status(201).json(createSuccessResponse(synced || created))
   } catch (error: any) {
+    if (scheduleError(error, res)) return
     console.error('[Appointments] Erro ao criar agendamento:', error)
     res.status(error instanceof AppointmentConflict ? 409 : 500).json(createErrorResponse(error.message || 'Erro ao criar agendamento', error instanceof AppointmentConflict ? 409 : 500))
   }
@@ -546,37 +534,6 @@ router.put('/:id', auth(), requireModule('agendamentos'), async (req, res) => {
 
     if (!canEdit) return res.status(403).json(createErrorResponse('Acesso negado', 403));
 
-    // Overbooking Validation
-    const putOverbookingWhere: any = {
-      id: { not: id },
-      companyId: req.user!.companyId,
-      status: { not: 'cancelado' },
-      AND: [
-        { startTime: { lt: range.end } },
-        { endTime: { gt: range.start } }
-      ]
-    };
-    
-    const finalEspecialistaId = Object.prototype.hasOwnProperty.call(req.body, 'especialistaId') ? req.body.especialistaId : current.especialistaId;
-    
-    if (finalEspecialistaId) {
-      putOverbookingWhere.especialistaId = Number(finalEspecialistaId);
-    } else {
-      putOverbookingWhere.professionalId = professionalId;
-      putOverbookingWhere.especialistaId = null;
-    }
-
-    const timeChanged = range.start.getTime() !== current.startTime.getTime() || range.end.getTime() !== current.endTime.getTime()
-    const resourceChanged = professionalId !== current.professionalId || Number(finalEspecialistaId || 0) !== Number(current.especialistaId || 0)
-    const nextStatus = status || current.status
-    const conflicting = nextStatus !== 'cancelado' && (timeChanged || resourceChanged)
-      ? await prisma.appointment.findFirst({ where: putOverbookingWhere })
-      : null;
-
-    if (conflicting) {
-      return res.status(409).json(createErrorResponse('Este horário já está ocupado.', 409));
-    }
-
     const updated = await updateAppointmentSafely({
       where: { id },
       data: { 
@@ -595,7 +552,7 @@ router.put('/:id', auth(), requireModule('agendamentos'), async (req, res) => {
         sdr: { select: { id: true, name: true,  } },
         especialista: { select: { id: true, name: true,  } }
       }
-    }, req.user.companyId!)
+    }, req.user.companyId!, prisma, { override: req.body.overrideSchedule === true, ownerId: req.user?.isCompanyOwner ? req.user.id : undefined })
 
     const synced = await syncAppointmentToGoogle(updated.id)
   
@@ -649,6 +606,7 @@ router.put('/:id', auth(), requireModule('agendamentos'), async (req, res) => {
   
     res.json(createSuccessResponse(synced || updated))
   } catch (error: any) {
+    if (scheduleError(error, res)) return
     console.error('[Appointments] Erro ao atualizar agendamento:', error)
     res.status(error instanceof AppointmentConflict ? 409 : 500).json(createErrorResponse(error.message || 'Erro ao atualizar agendamento', error instanceof AppointmentConflict ? 409 : 500))
   }
@@ -675,7 +633,11 @@ router.delete('/:id', auth(), requireModule('agendamentos'), async (req, res) =>
   }
 
   await deleteAppointmentFromGoogle(id)
-  await prisma.appointment.delete({ where: { id } })
+  await prisma.$transaction(async tx => {
+    await lockAppointmentResource(tx, current.companyId!)
+    const removed = await tx.appointment.deleteMany({ where: { id, companyId: current.companyId } })
+    if (removed.count && current.botAgentId) await tx.task.updateMany({ where: { companyId: current.companyId!, integrationKey: `bot-appointment:${id}` }, data: { status: 'completed' } })
+  })
   
   if (current.leadId) {
     const remainingAppointments = await prisma.appointment.count({

@@ -3,12 +3,19 @@ type RoutingDatabase = {
   usuario: { findMany(args: any): Promise<Array<{ id: number; leadRoutingWeight: number | null }>> }
 }
 
+export const activeSdrWhere = (companyId: number) => ({
+  isActive: true, OR: [
+    { companyAccess: { some: { companyId, isActive: true, OR: [{ role: { isSDR: true } }, { roleId: null, user: { companyId, role: { isSDR: true } } }] } } },
+    { companyId, role: { isSDR: true }, companyAccess: { none: { companyId } } },
+  ],
+})
+
 // Keep WhatsApp leads on the same SDR distribution used by leads created in the app.
 export async function chooseSdrForCompany(db: RoutingDatabase, companyId: number): Promise<number | null> {
   const company = await db.empresa.findUnique({ where: { id: companyId }, select: { leadRoutingMode: true } })
   if (!company || company.leadRoutingMode === 'manual') return null
   const sdrs = await db.usuario.findMany({
-    where: { companyId, isActive: true, role: { isSDR: true } },
+    where: activeSdrWhere(companyId),
     select: { id: true, leadRoutingWeight: true },
   })
   if (!sdrs.length) return null

@@ -24,8 +24,23 @@ beforeAll(async () => {
   const flows = await readFile(new URL('../../database/bot-flows.sql', import.meta.url), 'utf8')
   await db.exec(flows)
   await db.exec(flows)
+  const integration = await readFile(new URL('../../database/patches/20261126-sellclin-ai-v2.sql', import.meta.url), 'utf8')
+  await db.exec(integration)
+  await db.exec(integration)
+  await db.exec('CREATE TABLE appointments(id INT PRIMARY KEY); CREATE TABLE tasks(id INT PRIMARY KEY);')
+  const agenda = await readFile(new URL('../../database/patches/20261130-sellclin-ai-agenda.sql', import.meta.url), 'utf8')
+  await db.exec(agenda)
+  await db.exec(agenda)
 }, 30000)
 afterAll(async () => { await db.close() })
+it('rolls back integration events with the transaction and deduplicates their committed IDs', async () => {
+  const insert = `INSERT INTO bot_integration_events(event_id,company_id,agent_id,destination_hash,payload)
+    VALUES ('appointment.confirmed:42', 1, 1, 'test', '{}') ON CONFLICT DO NOTHING`
+  await db.exec(`BEGIN; ${insert}; ROLLBACK;`)
+  expect((await db.query('SELECT event_id FROM bot_integration_events')).rows).toEqual([])
+  await db.exec(`${insert}; ${insert};`)
+  expect((await db.query('SELECT event_id FROM bot_integration_events')).rows).toEqual([{ event_id: 'appointment.confirmed:42' }])
+})
 it('is repeatable and does not activate old agents or steal ongoing human conversations', async () => {
   expect((await db.query('SELECT count(*)::int AS n FROM agentes_ia WHERE is_active')).rows).toEqual([{ n: 0 }])
   expect((await db.query('SELECT paused,reason FROM bot_sessions WHERE conversation_id=44')).rows).toEqual([{ paused: true, reason: 'manual' }])
@@ -50,4 +65,15 @@ it('does not enqueue bot echoes and pauses on a human message', async () => {
   await db.exec(`INSERT INTO mensagens(conversation_id,sender,provider_message_id) VALUES(11,'bot','bot-1'),(22,'profissional','human-1');`)
   expect((await db.query('SELECT count(*)::int AS n FROM bot_runs')).rows).toEqual([{ n: 2 }])
   expect((await db.query('SELECT paused,reason FROM bot_sessions WHERE conversation_id=22')).rows).toEqual([{ paused: true, reason: 'manual' }])
+})
+
+it('bypasses the bot trigger only for inbound messages already owned by the Meta inbox', async () => {
+  await db.exec(`BEGIN;
+    SELECT set_config('sellclin.meta_inbox_ingest', 'on', true);
+    INSERT INTO mensagens(conversation_id,sender,provider_message_id) VALUES(11,'cliente','meta-inbox-owned');
+    COMMIT;`)
+  const { rows } = await db.query(`SELECT m.provider_message_id, r.id IS NOT NULL AS queued
+    FROM mensagens m LEFT JOIN bot_runs r ON r.message_id = m.id
+    WHERE m.provider_message_id = 'meta-inbox-owned'`)
+  expect(rows).toEqual([{ provider_message_id: 'meta-inbox-owned', queued: false }])
 })

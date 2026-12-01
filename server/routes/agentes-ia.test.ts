@@ -12,6 +12,7 @@ vi.mock('../middleware/auth.js', () => ({
 vi.mock('../services/bot-provider.js', () => ({ generateBotDecision: vi.fn().mockResolvedValue({ decision: {}, inputTokens: 1, outputTokens: 1 }), BotProviderError: class extends Error {}, providerErrorMessage: () => 'Falha da IA' }))
 vi.mock('../services/bot-turn.js', () => ({ prepareBotTurn: vi.fn().mockResolvedValue({ reply: 'Teste', state: {}, inputTokens: 1, outputTokens: 1 }) }))
 import { router } from './agentes-ia.js'
+import { issuePatientAgendaContext } from '../services/bot-agenda-access.js'
 let server: Server, base: string, agents: any[], configs: any[], counter: number
 const matches = (o: any, where: any) => Object.entries(where).every(([k,v]) => v instanceof Date ? o[k]?.getTime() === v.getTime() : o[k] === v)
 beforeAll(async () => {
@@ -53,7 +54,7 @@ it('issues, scopes, rotates and revokes an n8n agenda token without exposing its
   state.db.botConfiguracao.findUnique.mockImplementation(async ({ where }: any) => {
     const selected = configs.find(row => matches(row, where))
     if (!selected || !where.agendaTokenHash) return selected
-    return { ...selected, agent: { companyId: 2, company: { isActive: true } } }
+    return { ...selected, agent: { companyId: 2, isActive: true, company: { isActive: true } } }
   })
   state.db.companySubscription = { findUnique: vi.fn().mockResolvedValue({ status: 'trialing', planCode: 'pro', trialEndsAt: new Date(Date.now() + 86400000) }) }
   state.db.planModule = { findMany: vi.fn().mockResolvedValue(['agendamentos', 'conversas'].map(code => ({ module: { code } }))) }
@@ -84,6 +85,27 @@ it('issues, scopes, rotates and revokes an n8n agenda token without exposing its
   expect((await result.json()).data).toHaveLength(2)
   expect(state.db.appointment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ companyId: 2 }) }))
   expect(state.db.appointment.create).not.toHaveBeenCalled()
+  const v2 = (query: string, path = 'disponibilidade', context?: string) => fetch(`${base}/v2/agenda/${path}?${query}`, {
+    headers: { Authorization: `Bearer ${token}`, ...(context ? { 'X-SellClin-Patient-Context': context } : {}) },
+  })
+  const through = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10)
+  const batch = await (await v2(`serviceId=8&date=${date}&through=${through}&fromTime=09:30`)).json()
+  expect(batch.data.days).toHaveLength(3)
+  expect(batch.data.days[0].slots).toMatchObject([{ serviceId: 8, startLocal: `${date}T09:30:00-03:00` }])
+  expect((await v2(`serviceId=8&date=${date}&through=2099-01-01`)).status).toBe(400)
+  config.agendaAccess = { serviceIds: [7] }
+  expect((await v2(`serviceId=8&date=${date}`)).status).toBe(404)
+  Object.assign(config, { contractVersion: '2.0', agendaAccess: { patientRead: true, serviceIds: [8] } })
+  state.db.conversa.findFirst = vi.fn().mockResolvedValue({ clientId: 33, leadId: null, botSession: { paused: false } })
+  state.db.appointment.findMany.mockResolvedValue([])
+  const context = issuePatientAgendaContext(2, 1, 5)
+  expect((await v2('appointmentId=18', 'agendamentos')).status).toBe(403)
+  expect((await v2('appointmentId=18', 'agendamentos', issuePatientAgendaContext(9, 1, 5))).status).toBe(403)
+  expect((await v2('appointmentId=18&phone=55', 'agendamentos', context)).status).toBe(400)
+  expect((await v2('appointmentId=18', 'agendamentos', context)).status).toBe(404)
+  expect(state.db.appointment.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { companyId: 2, OR: [{ clientId: 33 }], serviceId: { in: [8] }, id: 18 } }))
+  config.contractVersion = '1.0'
+  config.agendaAccess = undefined
   config.bookingEnabled = false
   expect((await slots(token)).status).toBe(403)
   config.bookingEnabled = true

@@ -11,6 +11,7 @@ import {
   saveManualMetaWhatsappConfig,
 } from '../services/meta-whatsapp.js'
 import { isCoexistenceAllowed, type WhatsAppOfficialMode } from '../services/whatsapp-connections.js'
+import { logAudit } from '../utils/audit.js'
 
 export const router = Router()
 const ownerOnly = [auth(), requireModule('conversas'), requireCompanyOwner()]
@@ -128,6 +129,32 @@ router.get('/status', auth(), requireModule('conversas'), async (req, res) => {
     console.error('[WhatsApp Meta Status] Erro:', error)
     return res.status(500).json(createErrorResponse(error.message || 'Erro ao buscar status da Meta', 500))
   }
+})
+
+router.get('/inbox', ...ownerOnly, async (req, res) => {
+  const companyId = await getRequestCompanyId(req)
+  if (!companyId) return res.status(404).json(createErrorResponse('Clínica não encontrada', 404))
+  const scope = { companyId, provider: 'meta', eventKey: { startsWith: 'meta:inbox:' } }
+  const [pending, failed, events] = await Promise.all([
+    prisma.whatsAppWebhookEvent.count({ where: { ...scope, status: { in: ['pending', 'processing'] } } }),
+    prisma.whatsAppWebhookEvent.count({ where: { ...scope, status: 'failed' } }),
+    prisma.whatsAppWebhookEvent.findMany({ where: scope, orderBy: [{ id: 'desc' }], take: 50,
+      select: { id: true, eventType: true, status: true, attempts: true, errorMessage: true, createdAt: true, processedAt: true } }),
+  ])
+  return res.json(createSuccessResponse({ pending, failed, events }))
+})
+
+router.post('/inbox/:id/retry', ...ownerOnly, async (req, res) => {
+  const companyId = await getRequestCompanyId(req)
+  const id = Number(req.params.id)
+  if (!companyId || !Number.isInteger(id) || id < 1 || id > 2147483647) return res.status(404).json(createErrorResponse('Evento não encontrado', 404))
+  const result = await prisma.whatsAppWebhookEvent.updateMany({
+    where: { id, companyId, provider: 'meta', eventKey: { startsWith: 'meta:inbox:' }, status: 'failed' },
+    data: { status: 'pending', attempts: 0, nextAttemptAt: null, leaseUntil: null, leaseToken: null, errorMessage: null },
+  })
+  if (!result.count) return res.status(404).json(createErrorResponse('Evento com falha não encontrado', 404))
+  await logAudit(req.user!, 'REPROCESSAR_EVENTO_META', 'WhatsAppWebhookEvent', id)
+  return res.status(202).json(createSuccessResponse({ queued: true }))
 })
 
 router.post('/configure', ...ownerOnly, async (req, res) => {

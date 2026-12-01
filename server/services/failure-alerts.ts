@@ -54,6 +54,15 @@ export async function scanFailureAlerts(now = new Date()) {
     await notifyFailure(event.companyId!, `integration:webhook:${now.toISOString().slice(0, 10)}`,
       'Falha ao processar eventos do WhatsApp', 'Um ou mais eventos do WhatsApp não puderam ser processados. Verifique a integração; mensagens ou atualizações de entrega podem estar pendentes.')
   }
+  const delayed = await prisma.whatsAppWebhookEvent.findMany({
+    where: { provider: 'meta', eventType: 'message.received', eventKey: { startsWith: 'meta:inbox:' },
+      status: { in: ['pending', 'processing'] }, companyId: { not: null }, createdAt: { lt: new Date(+now - 300_000) } },
+    select: { companyId: true }, distinct: ['companyId'], take: 100,
+  })
+  for (const event of delayed) {
+    await notifyFailure(event.companyId!, `integration:meta-delay:${now.toISOString().slice(0, 10)}`,
+      'Recebimento do WhatsApp em atraso', 'Há mensagens da Meta aguardando processamento há mais de cinco minutos.')
+  }
 }
 
 export function startFailureAlerts() {

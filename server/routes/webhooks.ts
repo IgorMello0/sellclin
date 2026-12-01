@@ -940,7 +940,7 @@ router.post('/meta/:token', async (req, res) => {
 
     if (!empresa || !empresa.isActive) {
       console.warn(`[Webhook/Meta] Token inválido ou empresa inativa.`);
-      return res.sendStatus(200);
+      return res.sendStatus(404);
     }
 
     console.log(`[Webhook/Meta] ✅ Recebido para clínica "${empresa.name}" (ID: ${empresa.id})`);
@@ -948,7 +948,7 @@ router.post('/meta/:token', async (req, res) => {
     console.log('[Webhook/Meta] Processamento concluido:', result);
     return res.sendStatus(200);
   } catch (error: any) {
-    console.error('[Webhook/Meta] Erro:', error);
+    console.error('[Webhook/Meta] Falha ao gravar evento recebido.');
     return res.sendStatus(500);
   }
 });
@@ -966,7 +966,7 @@ router.post('/meta', async (req, res) => {
     console.log('[Webhook/Meta] Processamento legado concluido:', result);
     return res.sendStatus(200);
   } catch (error: any) {
-    console.error('[Webhook/Meta] Erro:', error);
+    console.error('[Webhook/Meta] Falha ao gravar evento recebido na rota global.');
     return res.sendStatus(500);
   }
 });

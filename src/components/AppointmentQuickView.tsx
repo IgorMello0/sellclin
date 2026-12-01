@@ -107,7 +107,7 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
     if (!data) return;
     setSaving(true);
     try {
-      const response = await appointmentsApi.update(data.id, {
+      const request = {
         status: nextStatus,
         notes: tempNotes,
         // Mantemos os outros dados
@@ -116,7 +116,12 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
         serviceId: data.serviceId,
         startTime: data.startTime,
         endTime: data.endTime
-      });
+      };
+      let response = await appointmentsApi.update(data.id, request);
+      if (response.error?.reason === 'schedule_conflict' && response.error.canOverride) {
+        if (!window.confirm(`${response.error.message}\n\nSalvar como exceção de agenda?`)) return false;
+        response = await appointmentsApi.update(data.id, { ...request, overrideSchedule: true });
+      }
       
       if (!response.success) throw new Error(response.error?.message || 'Falha ao salvar as alterações.');
       onUpdate();

@@ -1,13 +1,41 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { PGlite } from '@electric-sql/pglite'
 import { buildMetaConnectUrl, verifyMetaState } from './meta-whatsapp.js'
-import { handleMetaMessages, handleUazapiPayload, processIncomingMessage, processOutgoingMessage } from './whatsapp-integration.js'
+import { handleMetaMessages as enqueueMeta, processMetaInbox, handleUazapiPayload, processIncomingMessage, processOutgoingMessage } from './whatsapp-integration.js'
 import { chooseSdrForCompany } from './sdr-routing.js'
 
 type RecordData = Record<string, any>
 
-const contactInput = { companyId: 5, ownerId: 10, phone: '5511999000000', pushName: '', messageText: 'Oi', rawPayload: {}, origin: 'WhatsApp' }
+function matches(row: RecordData, where: RecordData): boolean {
+  return Object.entries(where).every(([key, value]) => {
+    if (value === undefined) return true
+    if (key === 'OR') return value.some((part: RecordData) => matches(row, part))
+    if (value && typeof value === 'object') {
+      if ('lt' in value) return row[key] != null && row[key] < value.lt
+      if ('lte' in value) return row[key] != null && row[key] <= value.lte
+      if ('startsWith' in value) return row[key].startsWith(value.startsWith)
+      if ('equals' in value) return row[key] === value.equals
+      if ('notIn' in value) return !value.notIn.includes(row[key])
+      if ('in' in value) return value.in.includes(row[key])
+      return matches(row[key] || {}, value)
+    }
+    return row[key] === value
+  })
+}
+function applyUpdates(row: RecordData, changes: RecordData) {
+  for (const [key, value] of Object.entries(changes)) row[key] = value?.increment === undefined ? value : (row[key] || 0) + value.increment
+}
+async function handleMetaMessages(body: any, company: { id: number; ownerId: number }, db: any, options?: Parameters<typeof processMetaInbox>[1]) {
+  db.metaCompanies.set(company.id, { ...company, isActive: true, metaPhoneNumberId: 'meta-phone-1', metaWabaId: null })
+  const accepted = await enqueueMeta(body, company, db)
+  await processMetaInbox(db, options)
+  await processMetaInbox(db, options)
+  return accepted
+}
 
+const contactInput = { companyId: 5, ownerId: 10, phone: '5511999000000', pushName: '', messageText: 'Oi', rawPayload: {}, origin: 'WhatsApp' }
 test('a later inbound name replaces an automatic placeholder and preserves manually edited names', async () => {
   const { db, state } = createFakeDatabase()
   await processOutgoingMessage({ ...contactInput, pushName: 'Nome da clínica' }, db)
@@ -78,10 +106,13 @@ function createFakeDatabase(options: { failFirstMessageCreate?: boolean; routing
   let nextActivityId = 1
   let shouldFailMessageCreate = options.failFirstMessageCreate === true
 
+  const metaCompanies = new Map()
   const db = {
+    metaCompanies,
     empresa: {
       findUnique: async () => ({ leadRoutingMode: options.routingMode || 'manual' }),
-      findFirst: async () => null,
+      findFirst: async ({ where }: any) => [...metaCompanies.values()].find(row => matches(row, where)) || null,
+      findMany: async ({ where }: any) => [...metaCompanies.values()].filter(row => matches(row, where)),
     },
     usuario: { findMany: async () => options.sdrs || [] },
     lead: {
@@ -90,9 +121,7 @@ function createFakeDatabase(options: { failFirstMessageCreate?: boolean; routing
         rows.forEach(lead => Object.assign(lead, data))
         return { count: rows.length }
       },
-      findFirst: async ({ where }: any) => state.leads.find(
-        (lead) => lead.phone === where.phone && lead.companyId === where.companyId,
-      ) || null,
+      findFirst: async ({ where }: any) => state.leads.find(lead => matches(lead, where)) || null,
       create: async ({ data }: any) => {
         const lead = { id: nextLeadId++, ...data }
         state.leads.push(lead)
@@ -117,15 +146,24 @@ function createFakeDatabase(options: { failFirstMessageCreate?: boolean; routing
       update: async ({ where, data }: any) => {
         const conversation = state.conversations.find((item) => item.id === where.id)
         if (!conversation) throw new Error('Conversation not found')
-        Object.assign(conversation, data)
+        applyUpdates(conversation, data)
         return conversation
+      },
+      updateMany: async ({ where, data }: any) => {
+        const rows = state.conversations.filter(row => matches(row, where))
+        rows.forEach(row => applyUpdates(row, data))
+        return { count: rows.length }
       },
     },
     mensagem: {
-      findFirst: async ({ where }: any) => state.messages.find(
-        (message) => message.conversationId === where.conversationId
-          && message.providerMessageId === where.providerMessageId,
-      ) || null,
+      findFirst: async ({ where }: any) => state.messages.find(message => matches({
+        ...message, conversation: state.conversations.find(row => row.id === message.conversationId),
+      }, where)) || null,
+      update: async ({ where, data }: any) => {
+        const message = state.messages.find(row => matches(row, where))!
+        applyUpdates(message, data)
+        return message
+      },
       create: async ({ data }: any) => {
         if (shouldFailMessageCreate) {
           shouldFailMessageCreate = false
@@ -144,26 +182,32 @@ function createFakeDatabase(options: { failFirstMessageCreate?: boolean; routing
       },
     },
     whatsAppWebhookEvent: {
-      findUnique: async ({ where }: any) => state.webhookEvents.find(
-        (event) => event.eventKey === where.eventKey,
-      ) || null,
-      create: async ({ data }: any) => {
-        if (state.webhookEvents.some((event) => event.eventKey === data.eventKey)) {
-          throw Object.assign(new Error('Duplicate webhook event'), { code: 'P2002' })
+      findFirst: async ({ where }: any) => state.webhookEvents.find(row => matches(row, where)) || null,
+      findMany: async ({ where }: any) => state.webhookEvents.filter(row => matches(row, where)).map(row => ({ ...row })),
+      createMany: async ({ data }: any) => {
+        let count = 0
+        for (const row of data) {
+          if (state.webhookEvents.some(event => event.eventKey === row.eventKey)) continue
+          state.webhookEvents.push({ id: state.webhookEvents.length + 1, status: 'pending', attempts: 0, nextAttemptAt: null, ...row })
+          count++
         }
-        state.webhookEvents.push({ ...data })
-        return data
+        return { count }
       },
-      update: async ({ where, data }: any) => {
-        const event = state.webhookEvents.find((item) => item.eventKey === where.eventKey)
-        if (!event) throw new Error('Webhook event not found')
-        const nextData = { ...data }
-        if (typeof data.attempts === 'object' && data.attempts?.increment) {
-          nextData.attempts = Number(event.attempts || 0) + Number(data.attempts.increment)
-        }
-        Object.assign(event, nextData)
-        return event
+      updateMany: async ({ where, data }: any) => {
+        const rows = state.webhookEvents.filter(row => matches(row, where))
+        rows.forEach(row => applyUpdates(row, data))
+        return { count: rows.length }
       },
+    },
+    $queryRaw: async () => [],
+    $executeRaw: async () => 0,
+    $transaction: async (callback: (tx: any) => Promise<unknown>) => {
+      const snapshot = structuredClone(state)
+      try { return await callback(db) }
+      catch (error) {
+        for (const key of Object.keys(state) as Array<keyof typeof state>) state[key].splice(0, state[key].length, ...snapshot[key])
+        throw error
+      }
     },
   }
 
@@ -190,6 +234,100 @@ function metaInboundPayload(messageId: string, text: string) {
     }],
   }
 }
+
+const metaClinic = { id: 5, ownerId: 10, name: 'Clínica de teste' }
+
+test('Meta conserva inbound manual mesmo com outro campo do webhook no lote', async () => {
+  const { db, state } = createFakeDatabase()
+  const payload = metaInboundPayload('wamid.manual-mode', 'Olá')
+  await handleMetaMessages(payload, metaClinic, db)
+  Object.assign(state.conversations[0], { agentId: null, status: 'PENDING' })
+  const next = metaInboundPayload('wamid.manual-next', 'Outra mensagem')
+  await handleMetaMessages({ entry: [{ changes: [{ field: 'history', value: {} }, ...next.entry[0].changes] }] }, metaClinic, db)
+  assert.deepEqual(state.messages.map(message => message.sender), ['cliente', 'cliente'])
+  assert.equal(state.conversations[0].agentId, null)
+})
+
+test('Meta conserva a mensagem e processa o próximo texto quando o anexo falha', async () => {
+  const { db, state } = createFakeDatabase()
+  const image = metaInboundImagePayload('wamid.bad-attachment')
+  const text = metaInboundPayload('wamid.after-attachment', 'Estou aguardando')
+  await handleMetaMessages({ entry: [...image.entry, ...text.entry] }, metaClinic, db, {
+    resolveMedia: async () => { throw new Error('Falha simulada no download') },
+  })
+  assert.deepEqual(state.messages.map(message => message.providerMessageId), ['wamid.bad-attachment', 'wamid.after-attachment'])
+})
+
+test('Meta não retrocede a data da conversa ao receber uma mensagem atrasada', async () => {
+  const { db, state } = createFakeDatabase()
+  const newer = metaInboundPayload('wamid.newer', 'Nova')
+  const older = metaInboundPayload('wamid.older', 'Anterior')
+  older.entry[0].changes[0].value.messages[0].timestamp = String(Number(newer.entry[0].changes[0].value.messages[0].timestamp) - 3600)
+  await handleMetaMessages(newer, metaClinic, db)
+  const date = state.conversations[0].lastInboundAt
+  await handleMetaMessages(older, metaClinic, db)
+  assert.equal(state.messages.length, 2)
+  assert.deepEqual(state.conversations[0].lastInboundAt, date)
+  assert.deepEqual(state.conversations[0].lastMessageAt, date)
+})
+
+test('Meta não inicia dois downloads para reentregas concorrentes do mesmo evento', async () => {
+  const { db } = createFakeDatabase()
+  const event = metaInboundImagePayload('wamid.concurrent')
+  let notifyStarted!: () => void
+  let release!: () => void
+  const started = new Promise<void>(done => { notifyStarted = done })
+  const wait = new Promise<void>(done => { release = done })
+  let downloads = 0
+  const deps = { resolveMedia: async () => { downloads += 1; notifyStarted(); await wait; return { mediaUrl: 'https://sellclin.test/uploads/media/5/photo.jpg', mediaType: 'image' as const, mimeType: 'image/jpeg', size: 12 } } }
+  const first = handleMetaMessages(event, metaClinic, db, deps)
+  await started
+  const second = handleMetaMessages(event, metaClinic, db, deps)
+  await new Promise<void>(done => setImmediate(done))
+  release()
+  await Promise.all([first, second])
+  assert.equal(downloads, 1)
+})
+
+test('Meta recupera lease abandonado após reiniciar sem duplicar a mensagem ou incrementar duas vezes', async () => {
+  const { db, state } = createFakeDatabase()
+  db.metaCompanies.set(metaClinic.id, { ...metaClinic, isActive: true, metaPhoneNumberId: 'meta-phone-1' })
+  const payload = metaInboundPayload('wamid.restarted', 'Mensagem após reinício')
+  const now = new Date()
+  await enqueueMeta(payload, metaClinic, db)
+  assert.equal(state.messages.length, 0)
+  Object.assign(state.webhookEvents[0], { status: 'processing', attempts: 1, leaseUntil: new Date(+now - 1000), leaseToken: 'old-worker' })
+  await processMetaInbox(db, { now, lane: 'message' })
+  await enqueueMeta(payload, metaClinic, db)
+  await processMetaInbox(db, { now, lane: 'message' })
+  assert.equal(state.messages.length, 1)
+  assert.equal(state.conversations[0].unreadCount, 1)
+  assert.equal(state.webhookEvents[0].attempts, 2)
+  assert.equal(state.webhookEvents[0].leaseToken, null)
+})
+
+test('falha na fila de IA depois do commit não desfaz a mensagem oficial', async () => {
+  const { db, state } = createFakeDatabase()
+  db.$executeRaw = async () => { throw new Error('Falha simulada na fila de IA') }
+  await handleMetaMessages(metaInboundPayload('wamid.persisted-before-ai', 'Oi'), metaClinic, db)
+  assert.equal(state.messages.length, 1)
+  assert.equal(state.webhookEvents.find(event => event.eventType === 'message.received')?.status, 'processed')
+  assert.equal(state.webhookEvents.find(event => event.eventType === 'message.bot')?.status, 'pending')
+})
+
+test('a migração Meta é reaplicável e preserva as chaves que impedem reentrega duplicada', async () => {
+  const pg = new PGlite()
+  try {
+    await pg.exec("CREATE TABLE whatsapp_webhook_events (id SERIAL PRIMARY KEY, provider TEXT NOT NULL, status TEXT NOT NULL, event_key TEXT UNIQUE); INSERT INTO whatsapp_webhook_events(provider, status, event_key) VALUES ('meta', 'processed', 'meta:message:original');")
+    const migration = await readFile(new URL('../../database/patches/20261130-meta-webhook-inbox.sql', import.meta.url), 'utf8')
+    await pg.exec(migration)
+    await pg.exec(migration)
+    const insert = "INSERT INTO whatsapp_webhook_events(provider, status, event_key, next_attempt_at) VALUES ('meta', 'pending', 'meta:inbox:5:100:message:sample', now()) ON CONFLICT (event_key) DO NOTHING"
+    await Promise.all([pg.exec(insert), pg.exec(insert)])
+    const { rows } = await pg.query('SELECT event_key, status FROM whatsapp_webhook_events ORDER BY id')
+    assert.deepEqual(rows, [{ event_key: 'meta:message:original', status: 'processed' }, { event_key: 'meta:inbox:5:100:message:sample', status: 'pending' }])
+  } finally { await pg.close() }
+})
 
 function metaInboundPayloadWithAvatar(messageId: string, text: string) {
   return {
@@ -528,10 +666,12 @@ test('Coexistencia tenta novamente um webhook que falhou antes de salvar a mensa
   const payload = metaInboundPayload('wamid.coexistence-retry', 'Mensagem precisa chegar')
   const company = { id: 8, ownerId: 21, name: 'Clinica Coexistencia' }
 
-  await assert.rejects(() => handleMetaMessages(payload, company, db), /Temporary database failure/)
-  assert.equal(state.webhookEvents[0].status, 'failed')
-
   await handleMetaMessages(payload, company, db)
+  assert.equal(state.webhookEvents[0].status, 'pending')
+  assert.equal(state.leads.length, 0)
+  assert.equal(state.messages.length, 0)
+
+  await processMetaInbox(db, { now: new Date(Date.now() + 20_000) })
 
   assert.equal(state.messages.length, 1)
   assert.equal(state.messages[0].content, 'Mensagem precisa chegar')

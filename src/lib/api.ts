@@ -10,7 +10,10 @@ export interface ApiResponse<T> {
     code?: number
     reason?: string
     retryAfterSeconds?: number
+    canOverride?: boolean
+    conflicts?: string[]
   }
+  timezone?: string
   pagination?: {
     page: number
     pageSize: number
@@ -984,10 +987,11 @@ export const whatsappUazapiApi = {
 }
 
 export const conversationsApi = {
-  list: async (filters?: { status?: string; assignment?: string; labelId?: number; leadId?: number; clientId?: number; conversion?: 'in_progress' | 'converted'; unreadOnly?: boolean; search?: string; page?: number; pageSize?: number }) => {
+  list: async (filters?: { status?: string; assignment?: string; labelId?: number; leadId?: number; clientId?: number; conversion?: 'in_progress' | 'converted'; unreadOnly?: boolean; search?: string; page?: number; pageSize?: number; summary?: boolean }) => {
     const query = new URLSearchParams({ page: String(filters?.page || 1), pageSize: String(filters?.pageSize || 100) })
     if (filters?.status) query.set('status', filters.status)
     if (filters?.assignment) query.set('assignment', filters.assignment)
+    if (filters?.summary) query.set('summary', 'true')
     if (filters?.labelId) query.set('labelId', String(filters.labelId))
     if (filters?.leadId) query.set('leadId', String(filters.leadId))
     if (filters?.clientId) query.set('clientId', String(filters.clientId))
@@ -1040,6 +1044,8 @@ export const aiAgentsApi = {
   duplicate: async (id: number) => apiRequest<any>(`/agentes-ia/${id}/duplicate`, { method: 'POST' }),
   delete: async (id: number) => apiRequest<any>(`/agentes-ia/${id}`, { method: 'DELETE' }),
   getConfig: async (id: number) => apiRequest<any>(`/agentes-ia/${id}/configuracao`),
+  getBookingRules: async () => apiRequest<Record<string, unknown> | null>('/agentes-ia/agenda/regras'),
+  saveBookingRules: async (rules: unknown) => apiRequest<Record<string, unknown>>('/agentes-ia/agenda/regras', { method: 'PUT', body: JSON.stringify(rules) }),
   issueAgendaToken: async (id: number) => apiRequest<{ token: string }>(`/agentes-ia/${id}/agenda/token`, { method: 'POST' }),
   revokeAgendaToken: async (id: number) => apiRequest<{ revoked: boolean }>(`/agentes-ia/${id}/agenda/token`, { method: 'DELETE' }),
   saveConfig: async (id: number, data: any) => apiRequest<any>(`/agentes-ia/${id}/configuracao`, { method: 'PUT', body: JSON.stringify(data) }),
