@@ -1,22 +1,27 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const api = vi.hoisted(() => ({ list: vi.fn(), getConfig: vi.fn(), create: vi.fn(), saveConfig: vi.fn(), testKey: vi.fn(), playground: vi.fn(), activate: vi.fn(), update: vi.fn() }))
+const api = vi.hoisted(() => ({ list: vi.fn(), getConfig: vi.fn(), create: vi.fn(), saveConfig: vi.fn(), testKey: vi.fn(), playground: vi.fn(), activate: vi.fn(), update: vi.fn(), getBookingSetup: vi.fn(), saveOperation: vi.fn(), saveBookingRules: vi.fn() }))
 vi.mock('@/lib/api', () => ({ aiAgentsApi: api }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }))
 import N8nSettings from './N8nSettings'
 const ok = (data: any) => ({ success: true, data })
 beforeEach(() => { vi.clearAllMocks(); api.list.mockResolvedValue(ok([])); api.create.mockResolvedValue(ok({ id: 5, name: 'Atendimento n8n', isActive: false })); api.saveConfig.mockResolvedValue(ok({ saved: true })); api.getConfig.mockResolvedValue(ok({ executionMode: 'n8n', n8nWebhookUrl: 'https://example.com/webhook/clinic', hasN8nSecret: true })); api.testKey.mockResolvedValue(ok({ verified: true })) })
 afterEach(cleanup)
+async function openSection(name: RegExp) {
+  fireEvent.click(await screen.findByRole('button', { name }))
+}
 it('renders each returned batch part as an assistant message', async () => {
   api.list.mockResolvedValue(ok([{ id: 5, name: 'Existing', isActive: false }]))
   api.playground.mockResolvedValue(ok({ reply: 'Texto completo', messages: ['Primeira parte', 'Segunda parte'], state: {} }))
   render(<N8nSettings />)
+  await openSection(/4\. Testar e ativar/)
   fireEvent.change(await screen.findByLabelText('Mensagem de teste'), { target: { value: 'Olá' } })
   fireEvent.click(screen.getByRole('button', { name: 'Enviar teste' }))
   await screen.findByText('Primeira parte', { exact: false })
   expect(screen.getByText('Segunda parte', { exact: false })).toBeTruthy()
   expect(screen.queryByText('Texto completo', { exact: false })).toBeNull()
+  await openSection(/Configurações técnicas/)
   expect((screen.getByLabelText('Limite de espera (s)') as HTMLInputElement).max).toBe('120')
 })
 it('validates the saved connection on first send and enables activation only after a reply and approval', async () => {
@@ -24,12 +29,13 @@ it('validates the saved connection on first send and enables activation only aft
   api.playground.mockResolvedValue(ok({ reply: 'Olá, conexão funcionando!', state: {} }))
   api.activate.mockResolvedValue(ok({ id: 5, isActive: true }))
   render(<N8nSettings />)
+  await openSection(/4\. Testar e ativar/)
   fireEvent.change(await screen.findByLabelText('Mensagem de teste'), { target: { value: 'Olá' } })
   fireEvent.click(screen.getByRole('button', { name: 'Enviar teste' }))
   await screen.findByText('Olá, conexão funcionando!', { exact: false })
   expect(api.testKey).toHaveBeenCalledWith(5)
   expect(api.playground).toHaveBeenCalledWith(5, 'Olá', [], {})
-  const activate = screen.getByRole('button', { name: 'Ativar atendimento n8n' }) as HTMLButtonElement
+  const activate = screen.getByRole('button', { name: 'Ativar assistente' }) as HTMLButtonElement
   expect(activate.disabled).toBe(true)
   fireEvent.click(screen.getByRole('checkbox', { name: /Revisei o teste/ }))
   expect(activate.disabled).toBe(false)
@@ -40,14 +46,18 @@ it('shows a persistent connection failure and keeps activation blocked', async (
   api.list.mockResolvedValue(ok([{ id: 5, name: 'Existing', isActive: false }]))
   api.testKey.mockResolvedValue({ success: false, error: { message: 'O workflow recusou o token.' } })
   render(<N8nSettings />)
+  await openSection(/4\. Testar e ativar/)
   fireEvent.change(await screen.findByLabelText('Mensagem de teste'), { target: { value: 'Olá' } })
   fireEvent.click(screen.getByRole('button', { name: 'Enviar teste' }))
   expect((await screen.findByRole('alert')).textContent).toContain('recusou o token')
   expect(api.playground).not.toHaveBeenCalled()
-  expect((screen.getByRole('button', { name: 'Ativar atendimento n8n' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Ativar assistente' }) as HTMLButtonElement).disabled).toBe(true)
 })
 it('shows only n8n configuration without AI keys or the flow editor', async () => {
   render(<N8nSettings />)
+  await screen.findByLabelText('Nome da assistente')
+  expect(screen.queryByLabelText('URL de produção do webhook')).toBeNull()
+  await openSection(/Configurações técnicas/)
   expect(await screen.findByLabelText('URL de produção do webhook')).toBeTruthy()
   expect(screen.queryByLabelText('Modelo')).toBeNull()
   expect(screen.queryByRole('group', { name: 'Mecanismo de execução' })).toBeNull()
@@ -55,16 +65,22 @@ it('shows only n8n configuration without AI keys or the flow editor', async () =
 })
 it('creates and saves an n8n connection without an AI credential', async () => {
   render(<N8nSettings />)
+  await openSection(/Configurações técnicas/)
   fireEvent.change(await screen.findByLabelText('URL de produção do webhook'), { target: { value: 'https://example.com/webhook/clinic' } })
   fireEvent.change(screen.getByLabelText('Token do workflow'), { target: { value: 'private-token' } })
   fireEvent.click(screen.getByRole('button', { name: 'Salvar conexão' }))
   await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith(5, expect.objectContaining({ executionMode: 'n8n', n8nSecret: 'private-token' })))
+  await screen.findByLabelText('Nome da assistente')
+  await openSection(/Configurações técnicas/)
   expect(await screen.findByLabelText('Substituir token (opcional)')).toHaveProperty('value', '')
-  expect((screen.getByRole('button', { name: 'Ativar atendimento n8n' }) as HTMLButtonElement).disabled).toBe(true)
+  await openSection(/Voltar à configuração/)
+  await openSection(/4\. Testar e ativar/)
+  expect((screen.getByRole('button', { name: 'Ativar assistente' }) as HTMLButtonElement).disabled).toBe(true)
 })
 it('reuses an existing connection and blocks tests after an unsaved edit', async () => {
   api.list.mockResolvedValue(ok([{ id: 5, name: 'Existing', isActive: false }]))
   render(<N8nSettings />)
+  await openSection(/Configurações técnicas/)
   const input = await screen.findByLabelText('URL de produção do webhook')
   expect((input as HTMLInputElement).value).toBe('https://example.com/webhook/clinic')
   fireEvent.change(input, { target: { value: 'https://other.example/webhook/clinic' } })
@@ -75,8 +91,50 @@ it('reuses an existing connection and blocks tests after an unsaved edit', async
 it('uses the automatic test identity without requesting a phone', async () => {
   api.list.mockResolvedValue(ok([{ id: 5, name: 'Existing', isActive: false }]))
   render(<N8nSettings />)
+  await openSection(/4\. Testar e ativar/)
   await screen.findByLabelText('Mensagem de teste')
   expect(screen.queryByLabelText('Telefone de teste')).toBeNull()
+  await openSection(/Configurações técnicas/)
   fireEvent.click(screen.getByRole('button', { name: 'Testar workflow' }))
   await waitFor(() => expect(api.testKey).toHaveBeenCalledWith(5))
+})
+
+it('saves an empty selection without interrupting an active assistant', async () => {
+  api.list.mockResolvedValue(ok([{ id: 5, name: 'Luiza', isActive: true }]))
+  api.getConfig.mockResolvedValue(ok({ executionMode: 'n8n', n8nWebhookUrl: 'https://example.com/webhook/clinic', hasN8nSecret: true, bookingEnabled: true, agendaAccess: { serviceIds: [23] } }))
+  api.getBookingSetup.mockResolvedValue(ok({ services: [{ id: 23, name: 'Avaliação', durationMinutes: 30 }], specialists: [], rules: null }))
+  api.saveOperation.mockResolvedValue(ok({ name: 'Luiza' }))
+  render(<N8nSettings />)
+  await openSection(/Editar agenda/)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Avaliação/ }))
+  expect(screen.getByText('Nenhum serviço será oferecido no atendimento automático.')).toBeTruthy()
+  await openSection(/Salvar preferências/)
+  await waitFor(() => expect(api.saveOperation).toHaveBeenCalledWith(5, expect.objectContaining({ serviceIds: [] })))
+  expect(api.saveConfig).not.toHaveBeenCalled()
+  expect(api.update).not.toHaveBeenCalled()
+})
+
+it('links a named specialist and saves a weekly schedule and holiday from the agenda', async () => {
+  api.list.mockResolvedValue(ok([{ id: 5, name: 'Luiza', isActive: false }]))
+  api.getConfig.mockResolvedValue(ok({ executionMode: 'n8n', contractVersion: '2.0', n8nWebhookUrl: 'https://example.com/webhook/clinic', hasN8nSecret: true }))
+  api.getBookingSetup.mockResolvedValue(ok({
+    services: [{ id: 23, name: 'Avaliação', durationMinutes: 30 }],
+    specialists: [{ id: 7, name: 'Dra. Ana' }],
+    rules: null,
+  }))
+  api.saveBookingRules.mockImplementation(async rules => ok(rules))
+  render(<N8nSettings />)
+  await openSection(/2\. Agenda/)
+  fireEvent.click(await screen.findByText('Vincular profissionais'))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Dra. Ana' }))
+  expect(screen.getByText('Cadastre horários que comportem a duração do serviço')).toBeTruthy()
+  await openSection(/Adicionar horário de Segunda/)
+  fireEvent.change(screen.getByLabelText('Data sem atendimento'), { target: { value: '2026-12-25' } })
+  await openSection(/Adicionar data/)
+  await openSection(/Salvar preferências/)
+  await waitFor(() => expect(api.saveBookingRules).toHaveBeenCalledWith(expect.objectContaining({
+    services: [{ serviceId: 23, specialistIds: [7] }],
+    specialists: [{ specialistId: 7, hours: [{ weekday: 1, time: { start: '09:00', end: '17:00' } }] }],
+    holidays: ['2026-12-25'],
+  })))
 })

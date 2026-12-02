@@ -173,6 +173,13 @@ const safeConfig = (c: any) => c ? { provider: c.provider, model: c.model, knowl
 router.get('/agenda/regras', manage, requireModule('agendamentos'), async (req, res) => {
   res.json(createSuccessResponse(await loadBookingRules(prisma, clinic(req))))
 })
+router.get('/agenda/configuracao', manage, requireModule('agendamentos'), async (req, res) => {
+  const companyId = clinic(req)
+  const [services, specialists, rules] = await Promise.all([
+    botCatalog(companyId), botSpecialists(companyId), loadBookingRules(prisma, companyId),
+  ])
+  res.json(createSuccessResponse({ services, specialists, rules }))
+})
 router.put('/agenda/conversas/:conversationId/follow-up', manage, requireModule('agendamentos'), async (req, res) => {
   const id = agendaQuery.shape.serviceId.safeParse(req.params.conversationId)
   const body = z.object({ allowed: z.boolean() }).strict().safeParse(req.body)
@@ -299,6 +306,52 @@ router.post('/:id/duplicate', manage, async (req, res) => {
 })
 router.get('/:id/configuracao', manage, async (req, res) => {
   res.json(createSuccessResponse(safeConfig(await effectiveBotConfig(clinic(req), await prisma.botConfiguracao.findUnique({ where: { agentId: res.locals.bot.id } })))))
+})
+const operationSchema = z.object({
+  name: agentSchema.shape.name,
+  bookingEnabled: z.boolean(),
+  serviceIds: agendaAccessSchema.shape.serviceIds,
+  nativeSdrTask: z.boolean(),
+  patientRead: z.boolean(),
+  handoffTerms: configSchema.innerType().shape.handoffTerms,
+  workingDays: configSchema.innerType().shape.workingDays.removeDefault().optional(),
+  previousDay: localClock.nullable(),
+  sameDay: localClock.nullable(),
+  afterCompleted: localClock.nullable(),
+}).strict()
+
+router.patch('/:id/operacao', manage, async (req, res) => {
+  const parsed = operationSchema.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json(createErrorResponse('Confira o nome, os serviços, os horários e as frases informados.', 400))
+  const companyId = clinic(req)
+  const agentId = res.locals.bot.id
+  const { name, bookingEnabled, serviceIds, nativeSdrTask, patientRead, handoffTerms, workingDays, ...times } = parsed.data
+  const saved = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM empresas WHERE id = ${companyId} FOR UPDATE`
+    await tx.$queryRaw`SELECT id FROM agentes_ia WHERE id = ${agentId} FOR UPDATE`
+    const [previous, bot] = await Promise.all([
+      tx.botConfiguracao.findUnique({ where: { agentId } }),
+      tx.agenteIa.findFirst({ where: { id: agentId, companyId }, select: { name: true, isActive: true } }),
+    ])
+    if (!bot || previous?.executionMode !== 'n8n') return false
+    const access = agendaAccess(previous)
+    const nextServices = serviceIds ?? access.serviceIds ?? (!previous.bookingEnabled && bookingEnabled ? [] : undefined)
+    if (serviceIds?.length && await tx.catalogItem.count({ where: { ...activeServiceWhere(companyId), id: { in: serviceIds } } }) !== new Set(serviceIds).size) return false
+    const remindersReady = previous.contractVersion === '2.0' && previous.eventWebhookUrl && previous.eventWebhookSecret
+    if (!remindersReady && Object.values(times).some(Boolean)) return false
+    const followUp = followUpPolicySchema.parse(previous.appointmentFollowUp || {})
+    await tx.botConfiguracao.update({ where: { agentId }, data: {
+      bookingEnabled, handoffTerms,
+      ...(workingDays ? { workingDays } : {}),
+      agendaAccess: { ...access, ...(nextServices === undefined ? {} : { serviceIds: nextServices }), nativeSdrTask, patientRead },
+      ...(remindersReady ? { appointmentFollowUp: { ...followUp, ...times } } : {}),
+      ...(bot.isActive ? {} : { playgroundAt: null }),
+    } })
+    if (name !== bot.name) await tx.agenteIa.update({ where: { id: agentId }, data: { name } })
+    return true
+  })
+  if (!saved) return res.status(400).json(createErrorResponse('Confira a conexão, os serviços ativos e a configuração dos lembretes.', 400))
+  return res.json(createSuccessResponse({ name }))
 })
 router.post('/:id/agenda/token', manage, async (_req, res) => {
   res.set('Cache-Control', 'no-store')

@@ -48,6 +48,33 @@ beforeEach(() => {
   })
 })
 async function call(path = '', method = 'GET', data?: any) { const response = await fetch(base+path, { method, headers: { 'Content-Type': 'application/json' }, ...(data ? { body: JSON.stringify(data) } : {}) }); return { status: response.status, body: await response.json() } }
+it('protects the setup catalog and isolates operational edits without pausing a working bot', async () => {
+  const config = configs[0]
+  Object.assign(config, { executionMode: 'n8n', bookingEnabled: true, n8nSecret: 'private-workflow-secret' })
+  agents[0].isActive = true
+  state.db.catalogItem = { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) }
+  state.db.usuario = { findMany: vi.fn().mockResolvedValue([]) }
+  state.db.clinicBookingRules = { findUnique: vi.fn().mockResolvedValue(null) }
+  state.db.botConfiguracao.update = vi.fn(async ({ data }) => Object.assign(config, data))
+  const operation = { name: 'Assistente', bookingEnabled: true, serviceIds: [], nativeSdrTask: false, patientRead: false,
+    handoffTerms: [], previousDay: null, sameDay: null, afterCompleted: null }
+
+  state.owner = false
+  expect((await call('/agenda/configuracao')).status).toBe(403)
+  expect((await call('/1/operacao', 'PATCH', operation)).status).toBe(403)
+  expect((await call('/1/configuracao')).status).toBe(403)
+  state.owner = true
+  expect((await call('/agenda/configuracao')).body.data).toEqual({ services: [], specialists: [], rules: null })
+  expect(state.db.catalogItem.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ companyId: 2 }) }))
+  expect((await call('/3/operacao', 'PATCH', operation)).status).toBe(404)
+  expect((await call('/1/operacao', 'PATCH', { ...operation, serviceIds: [99] })).status).toBe(400)
+  expect((await call('/1/operacao', 'PATCH', { ...operation, n8nSecret: 'override' })).status).toBe(400)
+  expect((await call('/1/operacao', 'PATCH', operation)).status).toBe(200)
+  expect(config.agendaAccess.serviceIds).toEqual([])
+  expect(config.n8nSecret).toBe('private-workflow-secret')
+  expect(config.verifiedAt).toBeInstanceOf(Date)
+  expect(agents[0]).toMatchObject({ name: 'Assistente', isActive: true })
+})
 it('issues, scopes, rotates and revokes an n8n agenda token without exposing its hash', async () => {
   const config = configs[0]
   Object.assign(config, { executionMode: 'n8n', bookingEnabled: true, timezone: 'America/Sao_Paulo', workingDays: [0, 1, 2, 3, 4, 5, 6] })
