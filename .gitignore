@@ -41,6 +41,7 @@ uploads/
 !.env.*.example
 .security-check/
 .tmp-perf/
+backups/
 .chrome-lighthouse/
 lighthouse-mobile.html
 lighthouse-mobile.json

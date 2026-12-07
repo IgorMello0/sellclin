@@ -163,12 +163,14 @@ export async function getCompanyBillingStatus(companyId: number) {
   // Herda assinatura multi-clínicas do dono da empresa (Pro ou Enterprise)
   const company = await prisma.empresa.findUnique({
     where: { id: companyId },
-    select: { ownerId: true }
+    select: { ownerId: true, isActive: true }
   })
 
-  if (company?.ownerId) {
+  if (company?.isActive === false) effectiveStatus = 'suspended'
+
+  if (company?.ownerId && company.isActive !== false) {
     const ownerSubs = await prisma.companySubscription.findMany({
-      where: { company: { ownerId: company.ownerId } }
+      where: { company: { ownerId: company.ownerId, isActive: true } }
     })
     
     const masterSub = ownerSubs.find(sub => 

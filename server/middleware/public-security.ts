@@ -50,7 +50,7 @@ export function installAuthLimits(app: Express, limits = { loginIp: 30, loginAcc
       ))
     },
   })
-  app.post(['/api/profissionais/login', '/api/usuarios/login'], limiter(limits.loginIp), limiter(limits.loginAccount, true))
+  app.post(['/api/profissionais/login', '/api/usuarios/login', '/api/platform/login'], limiter(limits.loginIp), limiter(limits.loginAccount, true))
   app.post(['/api/auth/forgot-password', '/api/auth/resend-verification'], limiter(limits.emailIp), limiter(limits.emailAccount, true))
-  app.post(['/api/auth/reset-password', '/api/auth/team-invite/accept', '/api/auth/google'], limiter(limits.tokenIp))
+  app.post(['/api/auth/reset-password', '/api/auth/team-invite/accept', '/api/auth/google', '/api/first-access/inspect', '/api/first-access/activate'], limiter(limits.tokenIp))
 }

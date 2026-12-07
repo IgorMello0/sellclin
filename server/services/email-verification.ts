@@ -9,6 +9,7 @@ export const EMAIL_TOKEN_TYPES = {
   verification: 'email_verification',
   teamInvite: 'team_invite',
   passwordReset: 'password_reset',
+  ownerFirstAccess: 'owner_first_access',
 } as const
 
 type EmailTokenType = typeof EMAIL_TOKEN_TYPES[keyof typeof EMAIL_TOKEN_TYPES]
@@ -24,6 +25,42 @@ function getPublicAppUrl() {
 
 function hashToken(token: string) {
   return crypto.createHash('sha256').update(token).digest('hex')
+}
+
+export function escapeEmailHtml(value: string) {
+  return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!))
+}
+
+export async function sendOwnerFirstAccessEmail(params: { email: string; name: string; companyName: string; professionalId: number }) {
+  const token = await prisma.$transaction(async tx => {
+    // Serialize reissues for this owner so two concurrent requests cannot leave two usable links.
+    const pending = await tx.professional.updateMany({ where: { id: params.professionalId, email: params.email, passwordHash: '', emailVerified: false }, data: { updatedAt: new Date() } })
+    if (pending.count !== 1) throw new Error('Conta já ativada ou indisponível.')
+    return createEmailToken({ email: params.email, type: EMAIL_TOKEN_TYPES.ownerFirstAccess, professionalId: params.professionalId }, tx)
+  })
+  const link = `${getPublicAppUrl()}/primeiro-acesso?token=${encodeURIComponent(token)}`
+  await sendResendEmail(params.email, 'Crie sua senha e acesse a SellClin', `
+    <div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.6">
+      <h2>Bem-vindo à SellClin!</h2>
+      <p>Olá, ${escapeEmailHtml(params.name)}. Preparamos o acesso à clínica <strong>${escapeEmailHtml(params.companyName)}</strong>.</p>
+      <p>Seu e-mail de acesso: <strong>${escapeEmailHtml(params.email)}</strong></p>
+      <p>Crie sua senha para ativar sua conta de proprietário.</p>
+      <p><a href="${link}" style="display:inline-block;background:#f97316;color:white;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:bold">Criar senha e ativar acesso</a></p>
+      <p>Este convite é pessoal, funciona uma única vez e expira em ${EMAIL_TOKEN_HOURS} horas. Se precisar, peça um novo envio à equipe SellClin.</p>
+    </div>`)
+}
+
+export async function findOwnerFirstAccess(token: string, db: Pick<Prisma.TransactionClient, 'emailVerificationToken' | 'professional'> = prisma) {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Convite inválido, expirado ou já utilizado. Solicite um novo envio à SellClin.')
+  const record = await db.emailVerificationToken.findUnique({ where: { tokenHash: hashToken(token) } })
+  if (!record || record.type !== EMAIL_TOKEN_TYPES.ownerFirstAccess || record.usedAt ||
+    record.expiresAt <= new Date() || !record.professionalId) throw new Error('Convite inválido, expirado ou já utilizado. Solicite um novo envio à SellClin.')
+  const owner = await db.professional.findUnique({ where: { id: record.professionalId },
+    select: { id: true, email: true, name: true, passwordHash: true, emailVerified: true,
+      company: { select: { name: true, ownerId: true, isActive: true } } } })
+  if (!owner || owner.passwordHash || owner.emailVerified || owner.email !== record.email ||
+    !owner.company?.isActive || owner.company.ownerId !== owner.id) throw new Error('Este convite não está disponível. Solicite ajuda à SellClin.')
+  return owner
 }
 
 function addHours(date: Date, hours: number) {
@@ -72,12 +109,12 @@ async function createEmailToken(params: {
   type: EmailTokenType
   professionalId?: number | null
   userId?: number | null
-}) {
+}, db: Pick<Prisma.TransactionClient, 'emailVerificationToken'> = prisma) {
   const token = crypto.randomBytes(32).toString('base64url')
   const tokenHash = hashToken(token)
   const email = params.email.toLowerCase().trim()
 
-  await prisma.emailVerificationToken.updateMany({
+  await db.emailVerificationToken.updateMany({
     where: {
       email,
       type: params.type,
@@ -86,7 +123,7 @@ async function createEmailToken(params: {
     data: { usedAt: new Date() },
   })
 
-  await prisma.emailVerificationToken.create({
+  await db.emailVerificationToken.create({
     data: {
       email,
       tokenHash,

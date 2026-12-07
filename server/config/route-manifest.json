@@ -349,7 +349,7 @@
     "source": "server/routes/auth.ts",
     "guards": [
       "auth()",
-      "rateLimit({\n  windowMs: 15 * 60 * 1000,\n  limit: 10,\n  keyGenerator: req => `${req.user!.type}:${req.user!.id}`,\n  standardHeaders: true,\n  legacyHeaders: false,\n  handler: (_req, res) => { res.status(429).json(createErrorResponse('Muitas tentativas. Aguarde antes de tentar novamente.', 429)) },\n})",
+      "rateLimit({\r\n  windowMs: 15 * 60 * 1000,\r\n  limit: 10,\r\n  keyGenerator: req => `${req.user!.type}:${req.user!.id}`,\r\n  standardHeaders: true,\r\n  legacyHeaders: false,\r\n  handler: (_req, res) => { res.status(429).json(createErrorResponse('Muitas tentativas. Aguarde antes de tentar novamente.', 429)) },\r\n})",
       "changePassword"
     ]
   },
@@ -1254,6 +1254,18 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/api/first-access/activate",
+    "source": "server/routes/first-access.ts",
+    "guards": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/first-access/inspect",
+    "source": "server/routes/first-access.ts",
+    "guards": []
+  },
+  {
     "method": "GET",
     "path": "/api/funnel-config",
     "source": "server/routes/funnelConfig.ts",
@@ -1927,6 +1939,94 @@
     "guards": [
       "auth()",
       "requireCompanyOwner()"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/platform/clinics",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform/clinics",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin",
+      "inviteLimit"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/platform/clinics/:id",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/platform/clinics/:id/access",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform/clinics/:id/first-access",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin",
+      "inviteLimit"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform/clinics/:id/payments",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/platform/clinics/:id/profile",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/platform/clinics/:id/subscription",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/platform/clinics/summary",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform/login",
+    "source": "server/routes/platform.ts",
+    "guards": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/platform/me",
+    "source": "server/routes/platform.ts",
+    "guards": [
+      "requirePlatformAdmin"
     ]
   },
   {

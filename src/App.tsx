@@ -16,6 +16,8 @@ const Login = lazy(() => import("./pages/Login"));
 const Signup = lazy(() => import("./pages/Signup"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 const AcceptInvite = lazy(() => import("./pages/AcceptInvite"));
+const FirstAccess = lazy(() => import("./pages/FirstAccess"));
+const PlatformAdmin = lazy(() => import("./pages/PlatformAdmin"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const SelectPlan = lazy(() => import("./pages/SelectPlan"));
@@ -60,7 +62,19 @@ const LegacyRedirect = ({ to }: { to: string }) => {
   return <Navigate to={{ pathname: to, search: location.search }} replace />;
 };
 
-const App = () => (
+// Internal operations and activation must not load a clinic's stored session,
+// permissions, onboarding redirects or patient queries.
+const App = () => ['/sellclin-admin', '/primeiro-acesso'].includes(window.location.pathname) ? (
+  <BrowserRouter>
+    <Suspense fallback={<PageFallback />}>
+      <Routes>
+        <Route path="/sellclin-admin" element={<PlatformAdmin />} />
+        <Route path="/primeiro-acesso" element={<FirstAccess />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Suspense>
+  </BrowserRouter>
+) : (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider>
       <LayoutProvider>
@@ -74,6 +88,8 @@ const App = () => (
               <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/entrar" element={<Login />} />
+                <Route path="/primeiro-acesso" element={<FirstAccess />} />
+                <Route path="/sellclin-admin" element={<PlatformAdmin />} />
                 <Route path="/cadastro" element={<Signup />} />
                 <Route path="/verificar-email" element={<VerifyEmail />} />
                 <Route path="/aceitar-convite" element={<AcceptInvite />} />

@@ -6,6 +6,8 @@ node_modules
 dist
 dist-server
 .security-check
+.tmp-perf
+backups
 
 # ═══ Git ═══
 .git

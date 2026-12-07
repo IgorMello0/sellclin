@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test:agent-landing": "vitest run --config vitest.agent-landing.config.ts",
     "test:bots": "vitest run --config vitest.bots.config.ts",
     "dev": "vite",
     "build": "prisma generate && npm run typecheck && vite build",
@@ -51,6 +52,7 @@
     "express-rate-limit": "^8.6.2",
     "framer-motion": "^12.38.0",
     "google-auth-library": "^10.6.2",
+    "gsap": "^3.15.1",
     "html2canvas": "^1.4.1",
     "input-otp": "^1.4.2",
     "jsonwebtoken": "^9.0.2",

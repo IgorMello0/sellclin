@@ -57,6 +57,8 @@ model Professional {
   notifications       Notification[]
   messageCampaigns    MessageCampaign[]
   billingAddons       BillingAddon[]
+  platformPayments    PlatformPayment[]
+  platformEvents      PlatformContractEvent[]
 
   @@map("professionals")
 }
@@ -545,6 +547,9 @@ model Empresa {
   tasks                    Task[]
   notifications            Notification[]
   subscription             CompanySubscription?
+  platformProfile          PlatformClientProfile?
+  platformPayments         PlatformPayment[]
+  platformEvents           PlatformContractEvent[]
   billingAddons            BillingAddon[]
   googleCalendarConnection GoogleCalendarConnection?
   whatsappConnection       WhatsAppConnection?
@@ -1064,6 +1069,54 @@ model CompanySubscription {
   plan                  Plan      @relation(fields: [planCode], references: [code])
 
   @@map("company_subscriptions")
+}
+
+// SellClin's own contracts: never patient payments or clinic CRM notes.
+model PlatformClientProfile {
+  companyId         Int      @id @map("company_id")
+  contactName       String?  @map("contact_name")
+  contactEmail      String?  @map("contact_email")
+  contactPhone      String?  @map("contact_phone")
+  priceCents        Int?     @map("price_cents")
+  implementation    String   @default("not_started")
+  notes             String?  @db.Text
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  company           Empresa  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@map("platform_client_profiles")
+}
+
+model PlatformPayment {
+  id                    Int      @id @default(autoincrement())
+  companyId             Int      @map("company_id")
+  actorId               Int      @map("actor_id")
+  requestId             String   @unique @map("request_id")
+  amountCents           Int      @map("amount_cents")
+  paidAt                DateTime @map("paid_at")
+  method                String
+  reference             String?
+  notes                 String?  @db.Text
+  planCode              String   @map("plan_code")
+  billingCycle          String   @map("billing_cycle")
+  previousAccessEndsAt  DateTime? @map("previous_access_ends_at")
+  accessEndsAt          DateTime @map("access_ends_at")
+  createdAt             DateTime @default(now()) @map("created_at")
+  company               Empresa  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  actor                 Professional @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([companyId, createdAt])
+  @@map("platform_payments")
+}
+
+model PlatformContractEvent {
+  id          Int      @id @default(autoincrement())
+  companyId   Int      @map("company_id")
+  actorId     Int      @map("actor_id")
+  kind        String
+  data        Json
+  createdAt   DateTime @default(now()) @map("created_at")
+  company     Empresa  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  actor       Professional @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([companyId, createdAt])
+  @@map("platform_contract_events")
 }
 
 model PendingSignup {

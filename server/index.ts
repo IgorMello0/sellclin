@@ -8,6 +8,8 @@ import { corsOptions, installAuthLimits } from './middleware/public-security.js'
 import { json, urlencoded } from 'express'
 import { assertProductionSecurityConfig } from './config/security.js'
 import { router as professionalsRouter } from './routes/professionals.js'
+import { router as platformRouter } from './routes/platform.js'
+import { router as firstAccessRouter } from './routes/first-access.js'
 import { router as clientsRouter } from './routes/clients.js'
 import { router as categoriesRouter } from './routes/categories.js'
 import { router as catalogItemsRouter } from './routes/catalog-items.js'
@@ -99,6 +101,8 @@ app.get('/api/health', async (_req, res) => {
 })
 
 app.use('/api/profissionais', professionalsRouter)
+app.use('/api/platform', platformRouter)
+app.use('/api/first-access', firstAccessRouter)
 app.use('/api/clientes', clientsRouter)
 app.use('/api/categorias', categoriesRouter)
 app.use('/api/catalogo', catalogItemsRouter)
