@@ -17,16 +17,11 @@ type ServiceRule = ClinicBookingRules['services'][number]
 type Hours = ClinicBookingRules['specialists'][number]['hours']
 const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3))
 
-export default function AgendaSetup({ setup, selected, changeSelected, changeRules, disabled, canSelect, needsRules, workingDays, changeWorkingDays }: {
+export default function AgendaSetup({ setup, changeRules, businessHours, disabled }: {
   setup: BookingSetup
-  selected: number[]
-  changeSelected: (ids: number[]) => void
   changeRules: (rules: ClinicBookingRules) => void
+  businessHours: { openHour: string; closeHour: string }
   disabled: boolean
-  canSelect: boolean
-  needsRules: boolean
-  workingDays: number[]
-  changeWorkingDays?: (days: number[]) => void
 }) {
   const [professional, setProfessional] = useState<number>()
   const [holiday, setHoliday] = useState('')
@@ -68,10 +63,8 @@ export default function AgendaSetup({ setup, selected, changeSelected, changeRul
 
   return <div className="space-y-6">
     <fieldset className="space-y-3" disabled={disabled}>
-      <legend className="mb-2 font-semibold">Serviços que a assistente pode agendar</legend>
+      <legend className="mb-2 font-semibold">Disponibilidade dos serviços</legend>
       {!services.length && <p className="text-sm text-muted-foreground">Nenhum serviço ativo. Cadastre os serviços nas configurações da clínica.</p>}
-      {!canSelect && <p className="text-sm text-muted-foreground">Conecte a assistente para escolher os serviços que ela pode oferecer.</p>}
-      {canSelect && !selected.length && <p className="text-sm text-muted-foreground">Nenhum serviço será oferecido no atendimento automático.</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {services.map(service => {
           const rule = rules.services.find(item => item.serviceId === service.id) ?? { serviceId: service.id, specialistIds: [] }
@@ -80,19 +73,17 @@ export default function AgendaSetup({ setup, selected, changeSelected, changeRul
           const eligible = linked.some(item => rules.specialists.some(schedule => schedule.specialistId === item.id &&
             schedule.hours.some(({ weekday, time }) => {
               const windows = rule.hours ?? [{ weekday, time }]
-              return workingDays.includes(weekday) && windows.some(window => window.weekday === weekday &&
+              return windows.some(window => window.weekday === weekday &&
                 Math.min(minutes(time.end), minutes(window.time.end)) - Math.max(minutes(time.start), minutes(window.time.start)) >= duration)
             })))
           const issue = duration < 5 || duration > 480 ? 'Confira a duração no cadastro do serviço'
-            : needsRules && !linked.length ? 'Vincule pelo menos um profissional'
-            : needsRules && !eligible ? 'Cadastre horários que comportem a duração do serviço' : ''
+            : !linked.length ? 'Vincule pelo menos um profissional'
+            : !eligible ? 'Cadastre horários que comportem a duração do serviço' : ''
           return <div key={service.id} className="space-y-2 rounded-xl border bg-card p-4">
-            <label className="flex min-h-10 items-center gap-3 text-sm">
-              <input type="checkbox" className="size-4 shrink-0 accent-primary" disabled={!canSelect} checked={selected.includes(service.id)}
-                onChange={e => changeSelected(e.target.checked ? [...selected, service.id] : selected.filter(id => id !== service.id))} />
+            <div className="flex min-h-10 items-center gap-3 text-sm">
               <span className="font-semibold">{service.name}</span>
               {duration > 0 && <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3.5" />{duration} min</span>}
-            </label>
+            </div>
             {linked.length > 0 && <p className="text-sm text-muted-foreground">{linked.map(item => item.name).join(', ')}</p>}
             {issue && <p className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-300"><AlertCircle className="mt-0.5 size-4 shrink-0" />{issue}</p>}
             {rule.eligibility && <p className="text-sm text-muted-foreground">A partir de {rule.eligibility.minimumAge} anos{rule.eligibility.guardianForMinors ? ' · Menores precisam de acompanhante' : ''}</p>}
@@ -111,16 +102,6 @@ export default function AgendaSetup({ setup, selected, changeSelected, changeRul
     </fieldset>
     <fieldset className="space-y-3" disabled={disabled}>
       <legend className="mb-2 font-semibold">Escala semanal</legend>
-      {changeWorkingDays && <div className="space-y-2 rounded-lg border p-3">
-        <p className="text-sm font-medium">Dias em que a assistente pode oferecer horários</p>
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {week.map(([day, label]) => <label key={day} className="flex min-h-9 items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-primary" checked={workingDays.includes(day)} onChange={e =>
-              changeWorkingDays(e.target.checked ? [...workingDays, day] : workingDays.filter(item => item !== day))} />{label}
-          </label>)}
-        </div>
-        {!workingDays.length && <p className="text-sm text-destructive">Escolha pelo menos um dia de atendimento.</p>}
-      </div>}
       {specialist ? <>
         <label className="grid gap-2 text-sm">Profissional
           <select className="min-h-11 rounded-md border bg-background px-3" value={specialist.id} onChange={e => setProfessional(Number(e.target.value))}>
@@ -132,7 +113,7 @@ export default function AgendaSetup({ setup, selected, changeSelected, changeRul
             <div className="flex items-center justify-between gap-2">
               <p className="flex items-center gap-2 text-sm font-medium"><CalendarDays className="size-4 text-muted-foreground" />{label}</p>
               <Button size="sm" variant="ghost" className="min-h-10" aria-label={`Adicionar horário de ${label}`}
-                onClick={() => setHours([...hours, { weekday: day, time: { start: '09:00', end: '17:00' } }])}><Plus className="mr-1 size-4" />Horário</Button>
+                onClick={() => setHours([...hours, { weekday: day, time: { start: businessHours.openHour, end: businessHours.closeHour } }])}><Plus className="mr-1 size-4" />Horário</Button>
             </div>
             {!hours.some(item => item.weekday === day) && <p className="text-sm text-muted-foreground">Sem atendimento</p>}
             {hours.map((item, index) => item.weekday === day && <div key={index} className="flex flex-wrap items-end gap-2">

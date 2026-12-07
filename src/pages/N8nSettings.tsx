@@ -1,25 +1,15 @@
 import { useEffect, useState } from 'react'
-import AgendaSetup, { type BookingSetup } from './AgendaSetup'
-import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, Circle, FlaskConical, Pause, Play, Save, Send, Settings2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowLeft, CalendarDays, FlaskConical, Pause, Play, Save, Send, Settings2 } from 'lucide-react'
 import { aiAgentsApi } from '@/lib/api'
 import WorkflowConnection from '@/components/bots/WorkflowConnection'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/hooks/use-toast'
 
 function unwrap(r: any) { if (!r.success) throw new Error(r.error?.message || 'Não foi possível concluir.'); return r.data }
 const empty = { executionMode: 'n8n', n8nWebhookUrl: '', n8nSecret: '', n8nTimeoutSeconds: 60, hasN8nSecret: false, verifiedAt: null, playgroundAt: null, contractVersion: '1.0', externalKnowledge: false, eventWebhookUrl: '', eventWebhookSecret: '', eventIncludePhone: false }
-const initialRules = {
-  timezone: 'America/Sao_Paulo',
-  periods: {
-    morning: { start: '00:00', end: '12:00' },
-    afternoon: { start: '12:00', end: '18:00' },
-    evening: { start: '18:00', end: '23:59' },
-  },
-  specialists: [], services: [], holidays: [], blocks: [],
-}
-const steps = ['Assistente', 'Agenda', 'Automações', 'Testar e ativar']
 const automationOptions = [
   ['previousDay', 'Lembrete no dia anterior'],
   ['sameDay', 'Lembrete no dia da consulta'],
@@ -45,37 +35,19 @@ export default function N8nSettings() {
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
   const [dirty, setDirty] = useState(false)
-  const [approved, setApproved] = useState(false)
   const [message, setMessage] = useState('')
   const [chat, setChat] = useState<{ role: string; content: string }[]>([])
   const [state, setState] = useState({})
   const [handoff, setHandoff] = useState(false)
-  const [step, setStep] = useState<number | 'technical' | 'summary'>(0)
+  const [panel, setPanel] = useState<'overview' | 'technical' | 'preferences'>('overview')
   const [name, setName] = useState('')
   const [operationDirty, setOperationDirty] = useState(false)
-  const [booking, setBooking] = useState<BookingSetup | null>(null)
-  const [bookingError, setBookingError] = useState('')
-  const [bookingDirty, setBookingDirty] = useState(false)
-  const [advancedRules, setAdvancedRules] = useState<string | null>(null)
+  const [services, setServices] = useState<{ id: number; name: string }[] | null>(null)
   const [diagnostics, setDiagnostics] = useState<{ pending: number; failed: number } | null>(null)
-  const [agendaLoading, setAgendaLoading] = useState(false)
   const [showHandoffTerms, setShowHandoffTerms] = useState(false)
   const connected = Boolean(agent && config.hasN8nSecret && config.n8nWebhookUrl)
-  const pending = dirty || operationDirty || bookingDirty
+  const pending = dirty || operationDirty
   const remindersReady = Boolean(config.contractVersion === '2.0' && config.eventWebhookUrl && config.hasEventWebhookSecret)
-  async function loadAgenda() {
-    setBookingError('')
-    setAgendaLoading(true)
-    try {
-      const result = unwrap(await aiAgentsApi.getBookingSetup()) as BookingSetup
-      setBooking({ ...result, rules: result.rules ?? { ...initialRules, timezone: config.timezone || initialRules.timezone } })
-    } catch {
-      setBookingError('Não foi possível carregar a agenda. Confira se a clínica tem acesso a Agendamentos.')
-    } finally { setAgendaLoading(false) }
-  }
-  useEffect(() => {
-    if ((step === 1 || step === 'summary') && !booking && !bookingError && !agendaLoading) void loadAgenda()
-  }, [step, booking, bookingError, agendaLoading])
   function editOperation(key: string, value: unknown) {
     setConfig((current: any) => ({ ...current, [key]: value }))
     setOperationDirty(true)
@@ -84,11 +56,6 @@ export default function N8nSettings() {
   async function saveOperation() {
     if (operationDirty && !name.trim()) throw new Error('Informe o nome da assistente.')
     if (operationDirty && config.workingDays?.length === 0) throw new Error('Escolha pelo menos um dia de atendimento na agenda.')
-    if (bookingDirty && booking) {
-      const rules = unwrap(await aiAgentsApi.saveBookingRules(booking.rules))
-      setBooking({ ...booking, rules })
-      setBookingDirty(false)
-    }
     if (!agent || !operationDirty) return
     const followUp = config.appointmentFollowUp
     const saved = unwrap(await aiAgentsApi.saveOperation(agent.id, {
@@ -109,7 +76,7 @@ export default function N8nSettings() {
     if (!agent.isActive) setConfig((current: any) => ({ ...current, playgroundAt: null }))
     toast({ title: 'Preferências da clínica salvas' })
   }
-  function resetChat() { setChat([]); setState({}); setHandoff(false); setApproved(false); setMessage('') }
+  function resetChat() { setChat([]); setState({}); setHandoff(false); setMessage('') }
   async function select(item: any, c?: any) {
     const settings = c || unwrap(await aiAgentsApi.getConfig(item.id))
     setAgendaToken('')
@@ -126,10 +93,7 @@ export default function N8nSettings() {
       const external = all.filter(entry => entry.config?.executionMode === 'n8n')
       setChoices(external.map(entry => entry.bot))
       const preferred = external.find(entry => entry.bot.isActive) || external[0]
-      if (preferred) {
-        await select(preferred.bot, preferred.config)
-        if (preferred.bot.isActive || preferred.config?.playgroundAt) setStep('summary')
-      }
+      if (preferred) await select(preferred.bot, preferred.config)
       setError('')
     } catch (e: any) { setError(e.message) } finally { setLoading(false) }
   }
@@ -146,14 +110,13 @@ export default function N8nSettings() {
       ...config,
       executionMode: 'n8n',
       ...((config.contractVersion !== '2.0' || !config.eventWebhookUrl) ? { appointmentFollowUp: null } : {}),
-      ...(!agent ? { bookingEnabled: false, agendaAccess: { serviceIds: [] } } : {}),
+      ...(!agent ? { bookingEnabled: false } : {}),
     }))
     await select({ ...current, isActive: false })
-    setStep(0)
-    toast({ title: 'Conexão salva', description: 'Agora você pode configurar a agenda e testar o atendimento.' })
+    setPanel('overview')
+    toast({ title: 'Conexão salva' })
   }
   const testBlocked = pending ? 'Salve as alterações antes de testar.' : !connected ? 'A equipe responsável precisa conectar a assistente antes do teste.' : handoff ? 'Reinicie o teste para iniciar outra conversa.' : ''
-  const activationBlocked = !connected ? 'Aguardando a conexão da assistente.' : pending ? 'Salve as alterações e teste novamente.' : !config.playgroundAt ? 'Envie uma mensagem no teste de conversa e aguarde uma resposta válida antes de ativar.' : !config.verifiedAt ? 'Valide a conexão antes de ativar.' : !approved ? 'Confirme a aprovação abaixo para ativar.' : ''
   async function testConversation() {
     if (busy || testBlocked || !message.trim()) return
     await act(async () => {
@@ -168,15 +131,6 @@ export default function N8nSettings() {
       setConfig((c: any) => ({ ...c, playgroundAt: new Date().toISOString() }))
     })
   }
-  function toggleBooking(enabled: boolean) {
-    if (enabled && !config.bookingEnabled && !config.agendaAccess?.serviceIds) {
-      editOperation('agendaAccess', { ...config.agendaAccess, serviceIds: [] })
-    }
-    editOperation('bookingEnabled', enabled)
-  }
-  const selectedServices = booking?.services.filter(item => config.agendaAccess?.serviceIds?.includes(item.id) ?? true)
-  const activeAutomations = [...automationOptions.filter(([key]) => config.appointmentFollowUp?.[key]).map(([, label]) => label),
-    ...(config.agendaAccess?.nativeSdrTask ? ['Tarefa para a equipe'] : [])]
   async function issueAgendaToken() {
     if (config.hasAgendaToken && !window.confirm('Gerar outro token invalida o token de agenda atual. Continuar?')) return
     await act(async () => {
@@ -197,44 +151,50 @@ export default function N8nSettings() {
     {loading ? <p role="status">Carregando conexão…</p> : error ? <div role="alert" className="space-y-3 rounded-xl border border-destructive/30 p-4"><p>{error}</p><Button variant="outline" onClick={() => void load()}>Tentar novamente</Button></div> : <>
       {choices.length > 1 && <label className="grid gap-2 text-sm">Conexão existente<select disabled={busy} className="rounded-lg border bg-background p-3" value={agent?.id || ''} onChange={e => { if (!pending || window.confirm('Descartar alterações não salvas?')) void act(() => select(choices.find(c => c.id === Number(e.target.value)))) }}>{choices.map(c => <option key={c.id} value={c.id}>{c.name}{c.isActive ? ' · Ativo' : ''}</option>)}</select></label>}
       {actionError && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{actionError}</div>}
-      {typeof step === 'number' && <nav aria-label="Configuração do atendimento" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {steps.map((label, index) => <Button key={label} type="button" variant={step === index ? 'default' : 'outline'}
-          className="min-h-11 justify-start whitespace-normal" aria-current={step === index ? 'step' : undefined}
-          disabled={busy} onClick={() => { setAgendaToken(''); setStep(index) }}>{index + 1}. {label}</Button>)}
-      </nav>}
-      {step === 0 && <section className="space-y-4 rounded-xl border bg-card p-5">
-        <h3 className="text-lg font-semibold">Sua assistente no WhatsApp</h3>
-        <div className="rounded-lg border bg-muted/30 p-4 text-sm">
-          <p className="font-medium">{config.verifiedAt ? 'Conexão validada' : connected ? 'Conexão pronta para testar' : 'Aguardando conexão'}</p>
-          <p className="mt-1 text-muted-foreground">{connected ? 'Escolha o que a assistente pode fazer pela clínica.' : 'A pessoa responsável pela integração precisa preparar o acesso. Enquanto isso, você pode conferir os serviços e horários da clínica.'}</p>
-          {!connected && <Button variant="outline" className="mt-3 min-h-11" disabled={busy} onClick={() => setStep('technical')}>Preparar conexão</Button>}
-        </div>
-        <label className="grid gap-2 text-sm font-medium">Nome da assistente
-          <Input className="min-h-11" value={name} maxLength={120} disabled={busy || dirty} onChange={e => { setName(e.target.value); if (agent) setOperationDirty(true) }} placeholder="Ex.: Assistente da Clínica" />
-        </label>
-        <div className="flex flex-wrap gap-2 text-sm"><span className="rounded-full bg-muted px-3 py-1">Atendimento pelo WhatsApp</span>{config.bookingEnabled && <span className="rounded-full bg-muted px-3 py-1">Agendamento automático</span>}</div>
-      </section>}
-      {step === 'summary' && <section className="space-y-4 rounded-xl border bg-card p-5">
-        <h3 className="text-lg font-semibold">{agent?.name || 'Assistente da clínica'}</h3>
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
-          <div><dt className="text-muted-foreground">Atendimento</dt><dd>{agent?.isActive ? 'Ativo' : 'Pausado'}</dd></div>
-          <div><dt className="text-muted-foreground">Conexão</dt><dd>{config.verifiedAt ? 'Validada' : 'Aguardando validação'}</dd></div>
-          <div><dt className="text-muted-foreground">Agendamento automático</dt><dd>{config.bookingEnabled ? selectedServices ? selectedServices.map(service => service.name).join(', ') || 'Nenhum serviço selecionado' : 'Consulte os serviços na agenda' : 'Desligado'}</dd></div>
-          <div><dt className="text-muted-foreground">Automações</dt><dd>{activeAutomations.join(', ') || 'Desligadas'}</dd></div>
-          <div><dt className="text-muted-foreground">Última validação</dt><dd>{config.verifiedAt ? new Date(config.verifiedAt).toLocaleString('pt-BR') : 'Aguardando'}</dd></div>
-        </dl>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {['Editar assistente', 'Editar agenda', 'Editar automações'].map((label, index) => <Button key={label} variant="outline" className="min-h-11 justify-between" disabled={busy} onClick={() => setStep(index)}>{label}<ArrowRight className="size-4" /></Button>)}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setStep(3)} className="min-h-11">{agent?.isActive ? 'Testar atendimento' : 'Testar e reativar'}</Button>
-          {agent?.isActive && <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void act(async () => {
+      {panel === 'overview' && <>
+        <section className="space-y-4 rounded-xl border bg-card p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h3 className="text-lg font-semibold">{agent?.name || 'Assistente da clínica'}</h3>
+            <span className={agent?.isActive ? 'rounded-full bg-emerald-100 px-3 py-1 text-sm font-medium text-emerald-900' : 'rounded-full bg-muted px-3 py-1 text-sm font-medium text-muted-foreground'}>
+              {agent?.isActive ? 'Ativa' : connected ? 'Pausada' : 'Aguardando configuração'}
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {agent?.isActive ? 'A assistente responde às conversas automáticas no WhatsApp.' :
+              connected ? 'As conversas que já estão com a equipe continuam com atendimento humano.' :
+                'A equipe responsável pela integração precisa conectar sua assistente.'}
+          </p>
+          {agent?.isActive ? <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void act(async () => {
             setAgent(unwrap(await aiAgentsApi.update(agent.id, { isActive: false })))
             toast({ title: 'Atendimento pausado' })
-          })}><Pause className="mr-2 size-4" />Pausar atendimento</Button>}
+          })}><Pause className="mr-2 size-4" />{busy ? 'Pausando…' : 'Pausar assistente'}</Button> : connected && <>
+            <Button className="min-h-11" disabled={busy} aria-describedby="assistant-activation-terms" onClick={() => void act(async () => {
+              setAgent(unwrap(await aiAgentsApi.activate(agent.id, true)))
+              toast({ title: 'Assistente ativada' })
+            })}><Play className="mr-2 size-4" />{busy ? 'Ativando…' : 'Ativar assistente'}</Button>
+            <p id="assistant-activation-terms" className="text-xs text-muted-foreground">Ao ativar, você autoriza o compartilhamento dos dados do atendimento com a integração e os custos de uso.</p>
+          </>}
+        </section>
+        {agent && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5">
+          <div>
+            <h3 className="font-semibold">Agendamento automático</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{config.bookingEnabled ? 'Usa os horários disponíveis na Agenda.' : 'Desligado. Você pode ativar nas preferências.'}</p>
+          </div>
+          <Link className={buttonVariants({ variant: 'outline' })} to="/agenda"><CalendarDays />Abrir agenda</Link>
+        </section>}
+        <div className="flex flex-wrap gap-2">
+          {agent && <Button variant="ghost" disabled={busy} onClick={() => setPanel('preferences')}>Preferências</Button>}
+          <Button variant="ghost" disabled={busy} onClick={() => setPanel('technical')}><Settings2 className="mr-2 size-4" />Configurações técnicas</Button>
         </div>
-      </section>}
-      {step === 'technical' && <div className="space-y-4">
+      </>}
+      {panel !== 'overview' && <Button variant="ghost" disabled={busy} onClick={() => {
+        if (pending && !window.confirm('Descartar alterações não salvas?')) return
+        if (pending && agent) { void act(async () => { await select(agent); setPanel('overview') }); return }
+        if (pending) { setConfig(empty); setDirty(false) }
+        setAgendaToken('')
+        setPanel('overview')
+      }}><ArrowLeft className="mr-2 size-4" />Voltar ao atendimento</Button>}
+      {panel === 'technical' && <div className="space-y-4">
       <h3 className="text-lg font-semibold">Conexão técnica</h3>
       <WorkflowConnection config={config} dirty={dirty} busy={busy} n8nOnly change={change} test={() => void act(async () => { unwrap(await aiAgentsApi.testKey(agent.id)); setConfig((c: any) => ({ ...c, verifiedAt: new Date().toISOString() })); toast({ title: 'Workflow validado' }) })} />
       <section className="space-y-4 rounded-xl border bg-card p-5">
@@ -282,42 +242,38 @@ export default function N8nSettings() {
         <Button variant="outline" disabled={busy} onClick={() => void act(async () => setDiagnostics(unwrap(await aiAgentsApi.getAgendaDiagnostics(agent.id))))}>Consultar entregas</Button>
         {diagnostics && <p role="status" className="text-sm">{diagnostics.pending} pendentes · {diagnostics.failed} com falha</p>}
       </section>}
-      <details className="space-y-3 rounded-xl border bg-card p-5">
-        <summary className="cursor-pointer font-semibold">Feriados, bloqueios e regras avançadas de agenda</summary>
-        <p className="text-sm text-muted-foreground">Use o editor abaixo para administrar as regras da clínica que não aparecem na escala semanal.</p>
-        {advancedRules === null ? <Button variant="outline" disabled={busy || dirty} onClick={() => void act(async () => {
-          setAdvancedRules(JSON.stringify(unwrap(await aiAgentsApi.getBookingRules()) ?? initialRules, null, 2))
-        })}>Abrir editor avançado</Button> : <>
-          <label className="grid gap-2 text-sm">Regras da agenda em JSON
-            <textarea className="min-h-64 rounded-md border bg-background p-3 font-mono" value={advancedRules} disabled={busy} spellCheck={false} onChange={e => setAdvancedRules(e.target.value)} />
-          </label>
-          <Button disabled={busy || dirty} onClick={() => void act(async () => {
-            let rules: unknown
-            try { rules = JSON.parse(advancedRules) } catch { throw new Error('Confira o formato JSON das regras de agenda.') }
-            const saved = unwrap(await aiAgentsApi.saveBookingRules(rules))
-            setAdvancedRules(JSON.stringify(saved, null, 2))
-            setBooking(null)
-            resetChat()
-            toast({ title: 'Regras da agenda salvas' })
-          })}>Salvar regras avançadas</Button>
-        </>}
+      <details className="rounded-xl border bg-card p-5">
+        <summary className="cursor-pointer font-semibold">Diagnóstico de conversa</summary>
+      <section className="space-y-4 rounded-xl border bg-card p-5"><h3 className="flex items-center gap-2 font-semibold"><FlaskConical className="h-4 w-4" />Simulador de atendimento</h3><p className="text-sm text-muted-foreground">Experimente uma conversa com dados fictícios. O SellClin simula o agendamento sem reservar horários ou enviar mensagens pelo WhatsApp. A integração também precisa respeitar o modo de teste.</p>
+        <div className="flex flex-wrap gap-2" aria-label="Sugestões de mensagem">{['Olá, como funciona o atendimento?', 'Quero marcar uma consulta', 'Quero falar com a equipe'].map(example => <Button key={example} type="button" className="min-h-11 whitespace-normal" variant="outline" disabled={busy || Boolean(testBlocked)} onClick={() => setMessage(example)}>{example}</Button>)}</div>
+        <div aria-live="polite" className="max-h-80 min-h-24 space-y-3 overflow-auto rounded-lg bg-muted/30 p-3">{chat.length === 0 && <p className="text-sm text-muted-foreground">Envie uma mensagem para conferir o retorno do workflow.</p>}{chat.map((m, i) => <p key={i} className={`whitespace-pre-wrap rounded-lg border p-3 text-sm ${m.role === 'user' ? 'ml-8 bg-primary/5' : 'mr-8 bg-background'}`}><strong>{m.role === 'user' ? 'Você' : 'Assistente'}: </strong>{m.content}</p>)}</div>
+        {handoff && <p className="text-sm text-amber-700">O workflow transferiu esta conversa à equipe. Reinicie para testar novamente.</p>}
+        {testBlocked && <p role="status" className="text-sm text-amber-700">{testBlocked}</p>}<form className="flex gap-2" onSubmit={e => { e.preventDefault(); void testConversation() }}><Input aria-label="Mensagem de teste" value={message} onChange={e => setMessage(e.target.value)} maxLength={4000} className="min-h-11" placeholder="Digite uma mensagem de teste" /><Button className="min-h-11 min-w-11" type="submit" disabled={busy || Boolean(testBlocked) || !message.trim()}><Send className="h-4 w-4" /><span className="sr-only">Enviar teste</span></Button></form><Button variant="ghost" onClick={resetChat}>Reiniciar teste</Button>
+      </section>
       </details>
       </div>}
-      {step === 1 && <section className="space-y-4 rounded-xl border bg-card p-5">
-        <h3 className="flex items-center gap-2 text-lg font-semibold"><CalendarDays className="size-5 text-primary" />Serviços e horários</h3>
-        {agent && <PreferenceSwitch label="Permitir que a assistente ofereça horários" checked={Boolean(config.bookingEnabled)} change={toggleBooking} disabled={busy || dirty} />}
-        {bookingError ? <div role="alert" className="space-y-2 text-sm"><p>{bookingError}</p><Button onClick={() => void loadAgenda()} variant="outline">Tentar novamente</Button></div> :
-          booking ? <>{agent && !config.agendaAccess?.serviceIds && <p className="text-sm text-muted-foreground">A configuração anterior permite todo o catálogo ativo. Altere a seleção para escolher serviços específicos.</p>}<AgendaSetup setup={booking} disabled={busy || dirty} canSelect={Boolean(agent)}
-            selected={config.agendaAccess?.serviceIds ?? booking.services.map(service => service.id)}
-            needsRules={config.contractVersion === '2.0' || booking.rules.services.length > 0}
-            workingDays={config.workingDays ?? [1, 2, 3, 4, 5]}
-            changeWorkingDays={agent ? days => editOperation('workingDays', days) : undefined}
-            changeSelected={ids => editOperation('agendaAccess', { ...config.agendaAccess, serviceIds: ids })}
-            changeRules={rules => { setBooking({ ...booking, rules }); setBookingDirty(true); resetChat() }} /></> :
-          <p role="status" className="text-sm text-muted-foreground">Carregando serviços e profissionais…</p>}
-      </section>}
-      {step === 2 && <section className="space-y-4 rounded-xl border bg-card p-5">
-        <h3 className="text-lg font-semibold">O que acontece depois do agendamento</h3>
+      {panel === 'preferences' && <section className="space-y-4 rounded-xl border bg-card p-5">
+        <h3 className="text-lg font-semibold">Preferências</h3>
+        <label className="grid gap-2 text-sm font-medium">Nome da assistente
+          <Input value={name} maxLength={120} disabled={busy} onChange={e => { setName(e.target.value); setOperationDirty(true) }} />
+        </label>
+        <PreferenceSwitch label="Permitir que a assistente ofereça horários" checked={Boolean(config.bookingEnabled)}
+          disabled={busy} change={enabled => editOperation('bookingEnabled', enabled)} />
+        {config.bookingEnabled && <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer text-sm font-medium">Serviços que a assistente pode agendar</summary>
+          <p className="my-2 text-sm text-muted-foreground">A disponibilidade de cada serviço vem da Agenda.</p>
+          {!services ? <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
+            setServices(unwrap(await aiAgentsApi.getBookingSetup()).services)
+          })}>Ver serviços</Button> : services.length ? services.map(service => {
+            const selected: number[] = config.agendaAccess?.serviceIds ?? services.map(item => item.id)
+            return <label key={service.id} className="flex min-h-10 items-center gap-2 text-sm">
+              <input type="checkbox" checked={selected.includes(service.id)} disabled={busy} onChange={e =>
+                editOperation('agendaAccess', { ...config.agendaAccess, serviceIds: e.target.checked ? [...selected, service.id] : selected.filter(id => id !== service.id) })} />
+              {service.name}
+            </label>
+          }) : <p className="text-sm text-muted-foreground">Nenhum serviço ativo.</p>}
+        </details>}
+        <h4 className="pt-2 font-semibold">Depois do agendamento</h4>
         {!agent && <p className="text-sm text-muted-foreground">Conecte a assistente para editar as automações.</p>}
         {agent && <>
           {config.contractVersion === '2.0' && <>
@@ -338,54 +294,8 @@ export default function N8nSettings() {
           </label>}
           </div>
         </>}
+        <Button disabled={busy || !operationDirty} onClick={() => void act(saveOperation)}>Salvar preferências</Button>
       </section>}
-      {step === 3 && <>
-      <section className="space-y-4 rounded-xl border bg-card p-5"><h3 className="flex items-center gap-2 font-semibold"><FlaskConical className="h-4 w-4" />Simulador de atendimento</h3><p className="text-sm text-muted-foreground">Experimente uma conversa com dados fictícios. O SellClin simula o agendamento sem reservar horários ou enviar mensagens pelo WhatsApp. A integração também precisa respeitar o modo de teste.</p>
-        <div className="flex flex-wrap gap-2" aria-label="Sugestões de mensagem">{['Olá, como funciona o atendimento?', 'Quero marcar uma consulta', 'Quero falar com a equipe'].map(example => <Button key={example} type="button" className="min-h-11 whitespace-normal" variant="outline" disabled={busy || Boolean(testBlocked)} onClick={() => setMessage(example)}>{example}</Button>)}</div>
-        <div aria-live="polite" className="max-h-80 min-h-24 space-y-3 overflow-auto rounded-lg bg-muted/30 p-3">{chat.length === 0 && <p className="text-sm text-muted-foreground">Envie uma mensagem para conferir o retorno do workflow.</p>}{chat.map((m, i) => <p key={i} className={`whitespace-pre-wrap rounded-lg border p-3 text-sm ${m.role === 'user' ? 'ml-8 bg-primary/5' : 'mr-8 bg-background'}`}><strong>{m.role === 'user' ? 'Você' : 'Assistente'}: </strong>{m.content}</p>)}</div>
-        {handoff && <p className="text-sm text-amber-700">O workflow transferiu esta conversa à equipe. Reinicie para testar novamente.</p>}
-        {testBlocked && <p role="status" className="text-sm text-amber-700">{testBlocked}</p>}<form className="flex gap-2" onSubmit={e => { e.preventDefault(); void testConversation() }}><Input aria-label="Mensagem de teste" value={message} onChange={e => setMessage(e.target.value)} maxLength={4000} className="min-h-11" placeholder="Digite uma mensagem de teste" /><Button className="min-h-11 min-w-11" type="submit" disabled={busy || Boolean(testBlocked) || !message.trim()}><Send className="h-4 w-4" /><span className="sr-only">Enviar teste</span></Button></form><Button variant="ghost" onClick={resetChat}>Reiniciar teste</Button>
-      </section>
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <h3 className="font-semibold">Atendimento no WhatsApp</h3>
-        <p className="text-sm text-muted-foreground">Ao ativar, esta assistente assume as conversas automáticas da clínica. Conversas que já estão com a equipe continuam com atendimento humano.</p>
-        <ul className="grid gap-2 rounded-lg border bg-muted/30 p-4 text-sm" aria-label="Requisitos para ativar">
-          {([
-            [connected, 'Conectar a assistente'],
-            [Boolean(config.verifiedAt) && !dirty, 'Validar a conexão'],
-            [Boolean(config.playgroundAt) && !pending, 'Testar uma conversa'],
-          ] as const).map(([done, label]) => <li className="flex items-center gap-2" key={label}>
-            {done ? <CheckCircle2 className="size-4 text-emerald-700 dark:text-emerald-400" /> : <Circle className="size-4 text-muted-foreground" />}
-            <span className="sr-only">{done ? 'Concluído' : 'Pendente'}</span>{label}
-          </li>)}
-        </ul>
-        {agent?.isActive ? <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
-          setAgent(unwrap(await aiAgentsApi.update(agent.id, { isActive: false })))
-          setStep('summary')
-        })}><Pause className="mr-2 h-4 w-4" />Pausar atendimento</Button> : <>
-          <label className="flex items-start gap-3 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={approved} disabled={busy} onChange={e => setApproved(e.target.checked)} />
-            Revisei o teste e aprovo o compartilhamento dos dados da clínica com a integração e os custos envolvidos.
-          </label>
-          {activationBlocked && <p id="activation-blocked" role="status" className="text-sm text-muted-foreground">{activationBlocked}</p>}
-          <Button className="min-h-11" disabled={busy || Boolean(activationBlocked)} aria-describedby={activationBlocked ? 'activation-blocked' : undefined} onClick={() => void act(async () => {
-            setAgent(unwrap(await aiAgentsApi.activate(agent.id)))
-            setStep('summary')
-            toast({ title: 'Assistente ativada' })
-          })}><Play className="mr-2 h-4 w-4" />Ativar assistente</Button>
-        </>}
-      </section>
-      </>}
-      <footer className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-sm">
-        {step !== 'technical' && <Button variant="ghost" className="min-h-11" disabled={busy || operationDirty || bookingDirty} onClick={() => setStep('technical')}><Settings2 className="mr-2 size-4" />Configurações técnicas</Button>}
-        {agent && step !== 'summary' && <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => { setAgendaToken(''); setStep('summary') }}>Visão geral</Button>}
-        {step === 'technical' && <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => { setAgendaToken(''); setStep(0) }}>Voltar à configuração</Button>}
-        <div className="ml-auto flex flex-wrap gap-2">
-          {typeof step === 'number' && step > 0 && <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setStep(step - 1)}><ArrowLeft className="mr-2 size-4" />Voltar</Button>}
-          {step !== 'technical' && (operationDirty || bookingDirty) && <Button variant="outline" className="min-h-11" disabled={busy || dirty} onClick={() => void act(saveOperation)}>Salvar preferências</Button>}
-          {typeof step === 'number' && step < 3 && <Button className="min-h-11" disabled={busy || dirty} onClick={() => void act(async () => { if (operationDirty || bookingDirty) await saveOperation(); setStep(step + 1) })}>Continuar</Button>}
-        </div>
-      </footer>
     </>}
   </div>
 }

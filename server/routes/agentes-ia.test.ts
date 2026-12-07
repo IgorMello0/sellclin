@@ -11,8 +11,14 @@ vi.mock('../middleware/auth.js', () => ({
 }))
 vi.mock('../services/bot-provider.js', () => ({ generateBotDecision: vi.fn().mockResolvedValue({ decision: {}, inputTokens: 1, outputTokens: 1 }), BotProviderError: class extends Error {}, providerErrorMessage: () => 'Falha da IA' }))
 vi.mock('../services/bot-turn.js', () => ({ prepareBotTurn: vi.fn().mockResolvedValue({ reply: 'Teste', state: {}, inputTokens: 1, outputTokens: 1 }) }))
+vi.mock('../services/bot-n8n.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../services/bot-n8n.js')>(),
+  callBotWorkflow: vi.fn().mockResolvedValue({ decision: { action: 'answer', reply: 'Olá' }, inputTokens: 1, outputTokens: 1 }),
+}))
 import { router } from './agentes-ia.js'
 import { issuePatientAgendaContext } from '../services/bot-agenda-access.js'
+import { callBotWorkflow } from '../services/bot-n8n.js'
+import { prepareBotTurn } from '../services/bot-turn.js'
 let server: Server, base: string, agents: any[], configs: any[], counter: number
 const matches = (o: any, where: any) => Object.entries(where).every(([k,v]) => v instanceof Date ? o[k]?.getTime() === v.getTime() : o[k] === v)
 beforeAll(async () => {
@@ -168,6 +174,37 @@ it('allows one verified n8n bot to replace a native bot without needing an AI ke
   Object.assign(configs[0], { executionMode: 'n8n', apiKey: null, n8nWebhookUrl: 'https://workflow.example.com/webhook/a', n8nSecret: 'test' })
   expect((await call('/1/ativar', 'POST', { approveCosts: true })).status).toBe(200)
   expect(agents.filter(a => a.isActive).map(a => a.id)).toEqual([1])
+})
+it('activates a configured n8n assistant with synthetic checks and keeps its contract', async () => {
+  agents[1].isActive = true
+  Object.assign(configs[0], { executionMode: 'n8n', contractVersion: '1.0', n8nWebhookUrl: 'https://workflow.example.com/webhook/a',
+    n8nSecret: 'private-workflow-token', verifiedAt: null, playgroundAt: null })
+  const body = { approveCosts: true, validateAutomatically: true }
+  const response = await call('/1/ativar', 'POST', body)
+  expect(response.status).toBe(200)
+  expect(callBotWorkflow).toHaveBeenCalledWith(expect.objectContaining({ contractVersion: '1.0' }),
+    expect.objectContaining({ mode: 'connection_test', services: [], specialists: [] }))
+  expect(prepareBotTurn).toHaveBeenCalledWith(expect.objectContaining({ companyId: 2, mode: 'playground', history: [], message: 'Olá' }))
+  expect(configs[0].playgroundAt).toBeInstanceOf(Date)
+  expect(agents.filter(agent => agent.isActive).map(agent => agent.id)).toEqual([1])
+  const alreadyActive = await call('/1/ativar', 'POST', body)
+  expect(alreadyActive.status).toBe(200)
+  expect(JSON.stringify(alreadyActive.body)).not.toContain('private-workflow-token')
+})
+it('keeps the current assistant active if a new connection fails or changes during validation', async () => {
+  agents[1].isActive = true
+  Object.assign(configs[0], { executionMode: 'n8n', n8nWebhookUrl: 'https://workflow.example.com/webhook/a',
+    n8nSecret: 'private-workflow-token', verifiedAt: null, playgroundAt: null })
+  const body = { approveCosts: true, validateAutomatically: true }
+  vi.mocked(callBotWorkflow).mockRejectedValueOnce(new Error('Connection failed'))
+  expect((await call('/1/ativar', 'POST', body)).status).toBe(502)
+  vi.mocked(prepareBotTurn).mockImplementationOnce(async () => {
+    configs[0].updatedAt = new Date(configs[0].updatedAt.getTime() + 1)
+    return { reply: 'Teste' } as Awaited<ReturnType<typeof prepareBotTurn>>
+  })
+  expect((await call('/1/ativar', 'POST', body)).status).toBe(409)
+  expect(agents.filter(agent => agent.isActive).map(agent => agent.id)).toEqual([2])
+  expect(configs[0].verifiedAt).toBeNull()
 })
 it('lists only the authenticated clinic and ignores a client-supplied companyId on create', async () => {
   expect((await call()).body.data).toHaveLength(2)

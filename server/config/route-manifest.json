@@ -78,6 +78,28 @@
   },
   {
     "method": "GET",
+    "path": "/api/agendamentos/regras",
+    "source": "server/routes/appointments.ts",
+    "guards": [
+      "auth()",
+      "actionPermissions('agendamentos')",
+      "requireModule('agendamentos')",
+      "requireCompanyOwner()"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/agendamentos/regras",
+    "source": "server/routes/appointments.ts",
+    "guards": [
+      "auth()",
+      "actionPermissions('agendamentos')",
+      "requireModule('agendamentos')",
+      "requireCompanyOwner()"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/api/agentes-ia",
     "source": "server/routes/agentes-ia.ts",
     "guards": [
@@ -161,7 +183,8 @@
     "guards": [
       "auth()",
       "requireModule('conversas')",
-      "manage"
+      "manage",
+      "aiLimit"
     ]
   },
   {

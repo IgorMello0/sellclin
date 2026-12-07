@@ -13,6 +13,7 @@ import { useToast } from '@/hooks/use-toast';
 import { NewAppointmentModal } from '@/components/NewAppointmentModal';
 import { AppointmentQuickView } from '@/components/AppointmentQuickView';
 import { useAuth } from '@/contexts/AuthContext';
+import AgendaRulesDialog from './AgendaRulesDialog';
 import { stageBehavior } from '../../server/utils/funnel-stages';
 
 const Appointments = () => {
@@ -32,6 +33,7 @@ const Appointments = () => {
   const [professionalsList, setProfessionalsList] = useState<any[]>([]);
   const [selectedProfFilter, setSelectedProfFilter] = useState<string>("");
   const [businessHours, setBusinessHours] = useState({ openHour: '07:00', closeHour: '20:00' });
+  const [agendaOwner, setAgendaOwner] = useState<{ id: number; ownerId: number } | null>(null);
 
 
 
@@ -103,6 +105,7 @@ const Appointments = () => {
         });
       }
       if (companyRes.success && companyRes.data) {
+        setAgendaOwner({ id: companyRes.data.id, ownerId: companyRes.data.ownerId });
         setBusinessHours({
           openHour: companyRes.data.openHour || '07:00',
           closeHour: companyRes.data.closeHour || '20:00',
@@ -255,6 +258,9 @@ const Appointments = () => {
             </Select>
           )}
 
+          {agendaOwner?.id === professional?.companyId && agendaOwner?.ownerId === Number(professional?.id) &&
+            localStorage.getItem('userType') === 'professional' &&
+            <AgendaRulesDialog key={professional?.companyId} businessHours={businessHours} />}
           <Button disabled={!hasPermission('agendamentos', 'criarAgendamentos')} variant="secondary" size="xl" onClick={() => { setRescheduleTarget(null); setOpenModal(true); }} className="shadow-lg shadow-secondary/20 h-9 sm:h-auto text-xs sm:text-sm">
             <span className="material-symbols-outlined text-base sm:text-lg">add</span>
             <span className="hidden sm:inline">Novo Agendamento</span>

@@ -17,8 +17,8 @@ import { clinicBotSchema, effectiveBotConfig } from '../services/bot-clinic-sett
 import { botIdentity } from '../services/bot-identity.js'
 import { flowSchema, flowTemplate, validateFlow } from '../services/bot-flow-definition.js'
 import { availableBotSlots, botCatalog, botSpecialists } from '../services/bot-agenda.js'
-import { bookingRuleReferencesValid, defaultPeriods, clinicBookingRulesSchema, loadBookingRules, periodSchema } from '../services/clinic-booking-rules.js'
-import { lockAppointmentResource } from '../services/appointment-booking.js'
+import { defaultPeriods, loadBookingRules, periodSchema } from '../services/clinic-booking-rules.js'
+import { getAgendaSetup, saveAgendaRules } from './agenda-rules-handlers.js'
 
 export const router = Router()
 const hashAgendaToken = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -173,13 +173,7 @@ const safeConfig = (c: any) => c ? { provider: c.provider, model: c.model, knowl
 router.get('/agenda/regras', manage, requireModule('agendamentos'), async (req, res) => {
   res.json(createSuccessResponse(await loadBookingRules(prisma, clinic(req))))
 })
-router.get('/agenda/configuracao', manage, requireModule('agendamentos'), async (req, res) => {
-  const companyId = clinic(req)
-  const [services, specialists, rules] = await Promise.all([
-    botCatalog(companyId), botSpecialists(companyId), loadBookingRules(prisma, companyId),
-  ])
-  res.json(createSuccessResponse({ services, specialists, rules }))
-})
+router.get('/agenda/configuracao', manage, requireModule('agendamentos'), getAgendaSetup)
 router.put('/agenda/conversas/:conversationId/follow-up', manage, requireModule('agendamentos'), async (req, res) => {
   const id = agendaQuery.shape.serviceId.safeParse(req.params.conversationId)
   const body = z.object({ allowed: z.boolean() }).strict().safeParse(req.body)
@@ -195,19 +189,7 @@ router.put('/agenda/conversas/:conversationId/follow-up', manage, requireModule(
   if (!changed) return res.status(404).json(createErrorResponse('Conversa não encontrada.', 404))
   return res.json(createSuccessResponse(body.data))
 })
-router.put('/agenda/regras', manage, requireModule('agendamentos'), async (req, res) => {
-  const parsed = clinicBookingRulesSchema.safeParse(req.body)
-  if (!parsed.success) return res.status(400).json(createErrorResponse('Confira os horários, períodos e vínculos informados.', 400))
-  const companyId = clinic(req)
-  const updated = await prisma.$transaction(async tx => {
-    await lockAppointmentResource(tx, companyId)
-    if (!await bookingRuleReferencesValid(tx, companyId, parsed.data)) return false
-    await tx.clinicBookingRules.upsert({ where: { companyId }, create: { companyId, rules: parsed.data }, update: { rules: parsed.data } })
-    return true
-  })
-  if (!updated) return res.status(400).json(createErrorResponse('Use somente serviços e especialistas ativos desta clínica.', 400))
-  res.json(createSuccessResponse(parsed.data))
-})
+router.put('/agenda/regras', manage, requireModule('agendamentos'), saveAgendaRules)
 router.get('/settings', manage, async (req, res) => {
   const row = await prisma.botClinicSettings.findUnique({ where: { companyId: clinic(req) } })
   res.json(createSuccessResponse({ ...clinicBotSchema.parse(row?.settings || {}), hasApiKey: Boolean(row?.apiKey), verifiedAt: row?.verifiedAt || null, configured: Boolean(row) }))
@@ -274,21 +256,68 @@ router.put('/:id', manage, async (req, res) => {
   })
   res.json(createSuccessResponse(updated))
 })
-router.post('/:id/ativar', manage, async (req, res) => {
+function testWorkflowConnection(config: any, agent: { id: number; name: string }, companyId: number) {
+  return callBotWorkflow(config, { mode: 'connection_test', bot: { name: agent.name, instructions: 'Teste de conexão', knowledge: '' }, ...botIdentity(companyId, agent.id, 'connection_test'), message: { text: 'Olá' }, history: [], state: {}, services: [], specialists: [], capabilities: { qualification: false, booking: false, handoff: true } })
+}
+
+router.post('/:id/ativar', manage, aiLimit, async (req, res) => {
   if (req.body?.approveCosts !== true) return res.status(400).json(createErrorResponse('Confirme o provedor, o custo da sua chave e as respostas do Playground.', 400))
   const readiness: any[] = await prisma.$queryRaw`SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE indexname = 'agentes_ia_um_ativo_por_clinica') AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgname = 'sellclin_bot_message_received' AND NOT tgisinternal) AS ready`
   if (!readiness[0]?.ready) return res.status(503).json({ success: false, error: { code: 503, reason: 'bot_schema_missing', message: 'A atualização do banco do atendimento está incompleta. Aplique as migrações dos bots e reinicie o serviço antes de ativar.' } })
+  const companyId = clinic(req)
+  const agentId = res.locals.bot.id
+  const automatic = req.body.validateAutomatically === true
+  let validated: { updatedAt: Date; verifiedAt: Date; playgroundAt: Date } | undefined
+  if (automatic) {
+    const company = await prisma.empresa.findUnique({ where: { id: companyId }, select: { whatsappProvider: true } })
+    if (!['meta', 'uazapi'].includes(company?.whatsappProvider || '')) {
+      return res.status(409).json(createErrorResponse('Conecte o WhatsApp da clínica para ativar a assistente.', 409))
+    }
+    const config = await effectiveBotConfig(companyId, await prisma.botConfiguracao.findUnique({ where: { agentId } }))
+    if (!botConnectionReady(config) || config.executionMode !== 'n8n') {
+      return res.status(409).json(createErrorResponse('A equipe responsável precisa conectar a assistente da clínica.', 409))
+    }
+    if (!config.verifiedAt || !config.playgroundAt) {
+      const { updatedAt, verifiedAt, playgroundAt } = config
+      try {
+        if (!verifiedAt) await testWorkflowConnection(config, res.locals.bot, companyId)
+        if (!playgroundAt) {
+          const [booking, qualification] = await Promise.all([
+            config.bookingEnabled && canCompanyAccessModule(companyId, 'agendamentos'),
+            config.qualifyEnabled && canCompanyAccessModule(companyId, 'funnel'),
+          ])
+          await prepareBotTurn({
+            agent: res.locals.bot, config: { ...config, bookingEnabled: Boolean(booking && booking.hasAccess), qualifyEnabled: Boolean(qualification && qualification.hasAccess) },
+            companyId, mode: 'playground', message: 'Olá', history: [], state: {}, responseCount: 0,
+          })
+        }
+        const now = new Date()
+        validated = { updatedAt, verifiedAt: verifiedAt ?? now, playgroundAt: playgroundAt ?? now }
+      } catch (error) {
+        return res.status(502).json({ success: false, error: { code: 502, reason: error instanceof BotProviderError ? error.code : 'provider_error', message: providerErrorMessage(error instanceof BotProviderError ? error.code : '') } })
+      }
+    }
+  }
   const result = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT id FROM empresas WHERE id = ${clinic(req)} FOR UPDATE`
-    const agent = await tx.agenteIa.findFirst({ where: { id: res.locals.bot.id, companyId: clinic(req) }, include: { configuracao: true } })
-    const config = await effectiveBotConfig(clinic(req), agent?.configuracao, tx)
-    if (!botConnectionReady(config) || !config.verifiedAt || !config.playgroundAt) return null
-    const company = await tx.empresa.findUnique({ where: { id: clinic(req) }, select: { whatsappProvider: true } })
+    await tx.$queryRaw`SELECT id FROM empresas WHERE id = ${companyId} FOR UPDATE`
+    const agent = await tx.agenteIa.findFirst({ where: { id: agentId, companyId }, include: { configuracao: true } })
+    const config = await effectiveBotConfig(companyId, agent?.configuracao, tx)
+    if (!agent || !botConnectionReady(config) || (automatic && config.executionMode !== 'n8n')) return null
+    const company = await tx.empresa.findUnique({ where: { id: companyId }, select: { whatsappProvider: true } })
     if (!['meta', 'uazapi'].includes(company?.whatsappProvider || '')) return null
-    await tx.agenteIa.updateMany({ where: { companyId: clinic(req), isActive: true }, data: { isActive: false } })
-    return tx.agenteIa.update({ where: { id: agent!.id }, data: { isActive: true, activatedAt: new Date() } })
+    if (validated) {
+      const { updatedAt, verifiedAt, playgroundAt } = validated
+      const saved = await tx.botConfiguracao.updateMany({ where: { agentId, updatedAt }, data: { verifiedAt, playgroundAt } })
+      if (!saved.count) return null
+    } else if (!config.verifiedAt || !config.playgroundAt) return null
+    if (agent.isActive) {
+      const { configuracao: _configuracao, ...publicAgent } = agent
+      return publicAgent
+    }
+    await tx.agenteIa.updateMany({ where: { companyId, isActive: true }, data: { isActive: false } })
+    return tx.agenteIa.update({ where: { id: agentId }, data: { isActive: true, activatedAt: new Date() } })
   })
-  if (!result) return res.status(409).json(createErrorResponse('Configure o WhatsApp da clínica com Meta ou Uazapi, valide a conexão e conclua um teste de conversa antes de ativar.', 409))
+  if (!result) return res.status(409).json(createErrorResponse(automatic ? 'A configuração mudou durante a ativação. Atualize a página e tente novamente.' : 'Configure o WhatsApp da clínica com Meta ou Uazapi, valide a conexão e conclua um teste de conversa antes de ativar.', 409))
   res.json(createSuccessResponse(result))
 })
 router.post('/:id/duplicate', manage, async (req, res) => {
@@ -414,7 +443,7 @@ router.post('/:id/test-key', manage, aiLimit, async (req, res) => {
   if (!botConnectionReady(config)) return res.status(409).json(createErrorResponse('Salve a conexão e a credencial primeiro.', 409))
   try {
     const usage = config.executionMode === 'n8n'
-      ? await callBotWorkflow(config, { mode: 'connection_test', bot: { name: res.locals.bot.name, instructions: 'Teste de conexão', knowledge: '' }, ...botIdentity(clinic(req), res.locals.bot.id, 'connection_test'), message: { text: 'Olá' }, history: [], state: {}, services: [], specialists: [], capabilities: { qualification: false, booking: false, handoff: true } })
+      ? await testWorkflowConnection(config, res.locals.bot, clinic(req))
       : config.flowDefinition && !config.flowDefinition.nodes.some((n: any) => n.type === 'ai') ? { inputTokens: 0, outputTokens: 0 }
       : await generateBotDecision({ ...config, apiKey: config.apiKey, prompt: 'Teste de conexão', knowledge: '' }, [{ role: 'user', content: 'Olá' }])
     await prisma.botRun.create({ data: { companyId: res.locals.bot.companyId, agentId: config.agentId, executionMode: config.executionMode || 'native', httpStatus: 'httpStatus' in usage ? Number(usage.httpStatus) : undefined, mode: 'key_test', status: 'sent', inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } })

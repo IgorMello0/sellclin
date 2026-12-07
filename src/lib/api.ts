@@ -731,6 +731,8 @@ export const usuariosApi = {
 
 // Agendamentos
 export const appointmentsApi = {
+  getBookingSetup: async () => apiRequest<unknown>('/agendamentos/regras'),
+  saveBookingRules: async (rules: unknown) => apiRequest<unknown>('/agendamentos/regras', { method: 'PUT', body: JSON.stringify(rules) }),
   getAll: async (params?: { page?: number; pageSize?: number; professionalId?: number; isUsuario?: boolean; clientId?: number; status?: string }) => {
     const query = new URLSearchParams()
     if (params?.page) query.append('page', params.page.toString())
@@ -1053,7 +1055,7 @@ export const aiAgentsApi = {
   revokeAgendaToken: async (id: number) => apiRequest<{ revoked: boolean }>(`/agentes-ia/${id}/agenda/token`, { method: 'DELETE' }),
   saveConfig: async (id: number, data: any) => apiRequest<any>(`/agentes-ia/${id}/configuracao`, { method: 'PUT', body: JSON.stringify(data) }),
   testKey: async (id: number) => apiRequest<any>(`/agentes-ia/${id}/test-key`, { method: 'POST' }),
-  activate: async (id: number) => apiRequest<any>(`/agentes-ia/${id}/ativar`, { method: 'POST', body: JSON.stringify({ approveCosts: true }) }),
+  activate: async (id: number, validateAutomatically = false) => apiRequest<any>(`/agentes-ia/${id}/ativar`, { method: 'POST', body: JSON.stringify({ approveCosts: true, ...(validateAutomatically ? { validateAutomatically } : {}) }) }),
   usage: async (id: number) => apiRequest<any>(`/agentes-ia/${id}/usage`),
   playground: async (id: number, message: string, history: { role: string; content: string }[] = [], state: any = {}) => apiRequest<any>(`/agentes-ia/${id}/playground`, { method: 'POST', body: JSON.stringify({ message, history: history.slice(-16), state }) }),
 }

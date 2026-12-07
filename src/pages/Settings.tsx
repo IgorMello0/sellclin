@@ -2133,7 +2133,7 @@ const Settings = () => {
     {
       title: 'Organizacao',
       items: [
-        { key: 'atendimento', name: 'Assistente inteligente', description: 'Configure, teste e gerencie o atendimento pelo WhatsApp', icon: 'smart_toy', ownerOnly: true },
+        { key: 'atendimento', name: 'Assistente inteligente', description: 'Gerencie o atendimento pelo WhatsApp', icon: 'smart_toy', ownerOnly: true },
         { key: 'business', name: 'Clinica', description: 'Dados comerciais da empresa', icon: 'business', ownerOnly: true },
         { key: 'services', name: 'Servicos', description: 'Servicos oferecidos', icon: 'medical_services', ownerOnly: true },
         { key: 'team', name: 'Equipe', description: 'Usuarios e convites', icon: 'group', ownerOnly: true },

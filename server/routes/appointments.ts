@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { createAppointmentSafely, updateAppointmentSafely, AppointmentConflict, AppointmentScheduleConflict, InvalidAppointmentRange, lockAppointmentResource } from '../services/appointment-booking.js'
 import { prisma } from '../prisma.js'
-import { auth, requireModule } from '../middleware/auth.js'
+import { auth, requireCompanyOwner, requireModule } from '../middleware/auth.js'
 import { createErrorResponse, createSuccessResponse, parsePagination } from '../utils/response.js'
 import {
   assertClientBelongsToCompany,
@@ -16,9 +16,12 @@ import { resolveOperationStage } from '../services/funnel-operations.js'
 import { stageBehavior } from '../utils/funnel-stages.js'
 import { loadBookingRules, localTime, validCalendarDate } from '../services/clinic-booking-rules.js'
 import { fromZonedTime } from 'date-fns-tz'
+import { getAgendaSetup, saveAgendaRules } from './agenda-rules-handlers.js'
 
 export const router = Router()
 router.use(auth(), actionPermissions('agendamentos'))
+router.get('/regras', requireModule('agendamentos'), requireCompanyOwner(), getAgendaSetup)
+router.put('/regras', requireModule('agendamentos'), requireCompanyOwner(), saveAgendaRules)
 
 const APPOINTMENT_STATUSES = new Set(['agendado', 'confirmado', 'cancelado', 'concluido'])
 
