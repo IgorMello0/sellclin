@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { funnelConfigApi, cadenceApi } from '@/lib/api';
+import { cadenceApi } from '@/lib/api';
 import { Save, Plus, Trash, Clock, Phone, MessageCircle, Mail, ChevronDown, ChevronUp } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -40,10 +40,12 @@ export default function CadenceSettingsView() {
   const loadFunnels = async () => {
     try {
       // Carregar todos os funis dinâmicos
-      const res = await funnelConfigApi.getAll();
+      const res = await cadenceApi.getFunnels();
+      if (!res.success) throw new Error(res.error?.message || 'Falha ao carregar funis');
       if (res.data) setFunnels(res.data);
     } catch (e) {
       console.error(e);
+      toast({ title: 'Erro ao carregar funis', variant: 'destructive' });
     }
   };
 

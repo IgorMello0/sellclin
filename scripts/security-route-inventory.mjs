@@ -27,7 +27,7 @@ export function routeInventory() {
           const call = statement.expression
           if (!ts.isPropertyAccessExpression(call.expression) || call.expression.expression.getText(ast) !== 'router') continue
           const method = call.expression.name.text
-          const guards = args => args.filter(arg => !ts.isArrowFunction(arg) && !ts.isFunctionExpression(arg)).map(arg => arg.getText(ast))
+          const guards = args => args.filter(arg => !ts.isArrowFunction(arg) && !ts.isFunctionExpression(arg)).map(arg => arg.getText(ast).replace(/\r\n/g, '\n'))
           if (method === 'use') inherited.push(...guards(call.arguments))
           if (!['get', 'post', 'put', 'patch', 'delete'].includes(method) || !ts.isStringLiteral(call.arguments[0])) continue
           const suffix = call.arguments[0].text

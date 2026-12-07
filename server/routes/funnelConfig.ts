@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Request, type Response } from 'express'
 import { prisma } from '../prisma.js'
 import { auth, requireModule } from '../middleware/auth.js'
 import { createErrorResponse, createSuccessResponse } from '../utils/response.js'
@@ -49,7 +49,7 @@ const SALES_TEMPLATE = {
  * GET / — Buscar os funis da empresa logada
  * Se não existirem, retorna os padrões e popula automaticamente
  */
-router.get('/', auth(), async (req, res) => {
+export async function listFunnelConfigurations(req: Request, res: Response) {
   try {
     const companyId = req.user?.companyId
     if (!companyId) {
@@ -87,7 +87,8 @@ router.get('/', auth(), async (req, res) => {
     console.error('[FunnelConfig] Erro ao buscar funis:', error)
     res.status(500).json(createErrorResponse(error.message || 'Erro ao buscar funis', 500))
   }
-})
+}
+router.get('/', auth(), listFunnelConfigurations)
 
 /**
  * POST / — Criar um novo funil para a empresa

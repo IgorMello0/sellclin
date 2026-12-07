@@ -708,6 +708,8 @@ export const categoriesApi = {
 
 // Usuários
 export const usuariosApi = {
+  inviteByDelegate: (data: { name: string; email: string }) => apiRequest<{ id: number }>('/usuarios/delegated', { method: 'POST', body: JSON.stringify(data) }),
+  removeByDelegate: (id: number) => apiRequest<{ id: number }>(`/usuarios/delegated/${id}`, { method: 'DELETE' }),
   leadTransferPreview: (id: number) => apiRequest<{ source: { id: number; name: string }; companyId: number; total: number; counts: Record<string, number>; targets: Array<{ id: number; name: string }> }>(`/usuarios/${id}/lead-transfer`),
   transferLeads: (id: number, targetId: number, expectedTotal: number, expectedCompanyId: number) => apiRequest<{ transferred: number }>(`/usuarios/${id}/lead-transfer`, { method: 'POST', body: JSON.stringify({ targetId, expectedTotal, expectedCompanyId }) }),
   getAll: async (params?: { page?: number; pageSize?: number; search?: string; allCompanies?: boolean }) => {
@@ -1244,6 +1246,7 @@ export const paymentsApi = {
 };
 
 export const cadenceApi = {
+  getFunnels: () => apiRequest<any[]>('/cadence/funis'),
   getByStage: async (stageCode: string) => apiRequest<any>(`/cadence/${stageCode}`),
   update: async (stageCode: string, data: any) => apiRequest<any>(`/cadence/${stageCode}`, { method: 'PUT', body: JSON.stringify(data) })
 }

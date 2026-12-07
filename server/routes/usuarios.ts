@@ -8,15 +8,18 @@ import { matchesLoginPassword } from '../services/password-policy.js'
 import jwt from 'jsonwebtoken'
 import { ensureCompanyDefaults } from '../bootstrap/defaults.js'
 import { assertCanAddUserToCompany, BillingLimitError } from '../services/billing.js'
-import { sendTeamInviteEmail } from '../services/email-verification.js'
+import { EMAIL_TOKEN_TYPES, sendTeamInviteEmail } from '../services/email-verification.js'
 import { getJwtSecret } from '../config/security.js'
 import { passwordSessionStamp } from '../services/session-security.js'
 import { leadTransferPreview, transferMemberLeads, LeadTransferError } from '../services/lead-transfer.js'
+import { requireClinicAdministration } from '../middleware/clinic-administration.js'
+import { z } from 'zod'
 
 export const router = Router()
 
 // Team operations must not read/decrypt unrelated integration credentials.
 const teamCompanySelect = { id: true, name: true, isActive: true } as const
+const delegatedInvite = z.object({ name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(254) }).strict()
 
 function withoutSensitiveUserFields<T extends Record<string, any>>(user: T) {
   const { passwordHash: _passwordHash, ...safeUser } = user
@@ -668,6 +671,106 @@ router.post('/:id/lead-transfer', auth(), requireCompanyOwner(), async (req, res
     if (error.code === 'P2034') return res.status(409).json(createErrorResponse('Os dados foram alterados durante a transferência. Atualize a prévia e tente novamente.', 409))
     console.error('[Usuarios] Erro ao transferir leads:', error)
     res.status(500).json(createErrorResponse('Erro ao transferir leads.', 500))
+  }
+})
+
+router.post('/delegated', auth(), requireClinicAdministration('gerenciarEquipe'), async (req, res) => {
+  const parsed = delegatedInvite.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json(createErrorResponse('Informe apenas o nome e o e-mail do colaborador.', 400))
+  const companyId = req.user!.companyId!
+  const { name } = parsed.data
+  const email = parsed.data.email.toLowerCase()
+
+  try {
+    const company = await prisma.empresa.findFirst({ where: { id: companyId, isActive: true }, select: { ownerId: true, name: true } })
+    if (!company?.ownerId) return res.status(404).json(createErrorResponse('Clínica não encontrada.', 404))
+    await assertCanAddUserToCompany(company.ownerId, companyId)
+    const member = await prisma.$transaction(async tx => {
+      const role = await tx.role.upsert({
+        where: { companyId_value: { companyId, value: 'convite_equipe' } },
+        create: { companyId, professionalId: company.ownerId!, value: 'convite_equipe', name: 'Aguardando cargo' },
+        update: {},
+        include: { permissions: { where: { hasAccess: true }, select: { id: true } } },
+      })
+      if (role.isAdmin || role.isManager || role.isSpecialist || role.isSDR || role.isCloser || role.permissions.length) return null
+      return tx.usuario.create({
+        data: {
+          companyId, roleId: role.id, name, email, passwordHash: '', emailVerified: false,
+          companyAccess: { create: { companyId, roleId: role.id } },
+        },
+        select: { id: true, name: true, email: true },
+      })
+    })
+    if (!member) return res.status(409).json(createErrorResponse('O cargo de entrada possui permissões. Peça ao proprietário para enviar este convite.', 409))
+    try {
+      await sendTeamInviteEmail({ userId: member.id, email, name, companyName: company.name })
+    } catch (error) {
+      await prisma.usuario.deleteMany({ where: { id: member.id, companyId, passwordHash: '', emailVerified: false } })
+      throw error
+    }
+    return res.status(201).json(createSuccessResponse(member))
+  } catch (error: any) {
+    if (error instanceof BillingLimitError) return res.status(error.status).json(createErrorResponse(error.message, error.status))
+    if (error.code === 'P2002') return res.status(409).json(createErrorResponse('Este e-mail já está cadastrado. O proprietário pode revisar o acesso da conta.', 409))
+    console.error('[Usuarios] Erro no convite delegado:', error)
+    return res.status(500).json(createErrorResponse('Não foi possível enviar o convite.', 500))
+  }
+})
+
+router.delete('/delegated/:id', auth(), requireClinicAdministration('gerenciarEquipe'), async (req, res) => {
+  const id = Number(req.params.id)
+  const companyId = req.user!.companyId!
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json(createErrorResponse('Colaborador inválido.', 400))
+  if (req.user?.type === 'usuario' && req.user.id === id) return res.status(403).json(createErrorResponse('Peça ao proprietário para remover seu acesso.', 403))
+
+  try {
+    const outcome = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`
+        SELECT u.id FROM usuarios u WHERE u.id = ${id} AND (
+          (u.company_id = ${companyId} AND NOT EXISTS (SELECT 1 FROM user_company_access a WHERE a.user_id = u.id))
+          OR EXISTS (SELECT 1 FROM user_company_access a WHERE a.user_id = u.id AND a.company_id = ${companyId} AND a.is_active)
+        ) FOR UPDATE`
+      const member = await tx.usuario.findFirst({
+        where: { id, OR: [{ companyId, companyAccess: { none: {} } }, { companyAccess: { some: { companyId, isActive: true } } }] },
+        select: { companyId: true, roleId: true, companyAccess: { select: { companyId: true, roleId: true, isActive: true } } },
+      })
+      if (!member) return 404
+      const access = member.companyAccess.find(entry => entry.companyId === companyId)
+      const roleId = access?.roleId ?? (member.companyId === companyId ? member.roleId : null)
+      const role = roleId ? await tx.role.findFirst({
+        where: { id: roleId, companyId },
+        select: { isAdmin: true, isManager: true, permissions: {
+          where: { module: { code: 'administracao_clinica' } }, select: { subPermissions: true },
+        } },
+      }) : null
+      if (role?.isAdmin || role?.isManager || role?.permissions.some(permission => {
+        const flags = permission.subPermissions as Record<string, unknown> | null
+        return flags?.gerenciarEquipe === true
+      })) return 403
+
+      await tx.userCompanyAccess.upsert({
+        where: { userId_companyId: { userId: id, companyId } },
+        create: { userId: id, companyId, roleId, isActive: false },
+        update: { isActive: false },
+      })
+      await tx.userCompanyPermission.deleteMany({ where: { userId: id, companyId } })
+      if (member.companyId === companyId) {
+        const replacement = member.companyAccess.find(entry => entry.companyId !== companyId && entry.isActive)
+        await tx.usuario.update({ where: { id }, data: replacement
+          ? { companyId: replacement.companyId, roleId: replacement.roleId }
+          : { isActive: false } })
+        if (!replacement) await tx.emailVerificationToken.updateMany({
+          where: { userId: id, type: EMAIL_TOKEN_TYPES.teamInvite, usedAt: null }, data: { usedAt: new Date() },
+        })
+      }
+      return 200
+    })
+    if (outcome === 404) return res.status(404).json(createErrorResponse('Colaborador não encontrado nesta clínica.', 404))
+    if (outcome === 403) return res.status(403).json(createErrorResponse('A remoção de gestores e administradores é reservada ao proprietário.', 403))
+    return res.json(createSuccessResponse({ id, removedFromCompanyId: companyId }))
+  } catch (error) {
+    console.error('[Usuarios] Erro na remoção delegada:', error)
+    return res.status(500).json(createErrorResponse('Não foi possível remover o acesso.', 500))
   }
 })
 

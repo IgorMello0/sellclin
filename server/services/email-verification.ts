@@ -186,7 +186,7 @@ export async function sendTeamInviteEmail(params: {
     `
       <div style="font-family: Arial, sans-serif; color: #0f172a; line-height: 1.5;">
         <h2>Voce recebeu um convite</h2>
-        <p>Ola, ${params.name}. Voce foi convidado para acessar ${params.companyName || 'uma clinica'} no SellClin.</p>
+        <p>Ola, ${escapeEmailHtml(params.name)}. Voce foi convidado para acessar ${escapeEmailHtml(params.companyName || 'uma clinica')} no SellClin.</p>
         <p><a href="${link}" style="display:inline-block;background:#f97316;color:white;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700;">Aceitar convite</a></p>
         <p style="color:#64748b;font-size:13px;">Este link expira em ${EMAIL_TOKEN_HOURS} horas.</p>
       </div>

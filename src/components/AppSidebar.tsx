@@ -378,7 +378,7 @@ export function AppSidebar() {
                     <span className="material-symbols-outlined text-[16px] text-slate-400">person</span>
                     Meu Perfil
                   </Link>
-                  {(professional?.role === 'admin' || professional?.role === 'profissional') && (
+                  {(professional?.role === 'admin' || professional?.role === 'profissional' || hasModuleAccess('administracao_clinica')) && (
                     <Link
                       to="/configuracoes"
                       onClick={() => setProfileMenuOpen(false)}

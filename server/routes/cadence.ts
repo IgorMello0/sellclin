@@ -1,14 +1,16 @@
 import { Router } from 'express'
 import { prisma } from '../prisma.js'
-import { auth, requireModule } from '../middleware/auth.js'
-import { conversationScope } from '../services/conversation-access.js'
+import { auth } from '../middleware/auth.js'
+import { requireClinicAdministration } from '../middleware/clinic-administration.js'
+import { listFunnelConfigurations } from './funnelConfig.js'
 import { createErrorResponse, createSuccessResponse } from '../utils/response.js'
 
 export const router = Router()
-router.use(auth(), requireModule('funnel'))
+router.use(auth())
+router.get('/funis', requireClinicAdministration('gerenciarCadencias'), listFunnelConfigurations)
 
 // GET /api/cadence/:stageCode
-router.get('/:stageCode', auth(), async (req, res) => {
+router.get('/:stageCode', requireClinicAdministration('gerenciarCadencias'), async (req, res) => {
   try {
     const stageCode = String(req.params.stageCode)
     const companyId = req.user?.companyId
@@ -40,20 +42,13 @@ router.get('/:stageCode', auth(), async (req, res) => {
 })
 
 // PUT /api/cadence/:stageCode
-router.put('/:stageCode', auth(), async (req, res) => {
+router.put('/:stageCode', requireClinicAdministration('gerenciarCadencias'), async (req, res) => {
   try {
     const stageCode = String(req.params.stageCode)
     const companyId = req.user?.companyId
     const { isActive, steps } = req.body
 
     if (!companyId) return res.status(403).json(createErrorResponse('Acesso negado'))
-    if (req.user?.type !== 'usuario' && req.user?.type !== 'profissional') {
-      return res.status(403).json(createErrorResponse('Acesso negado.'))
-    }
-
-    if (!(await conversationScope(req.user!)).canManage) {
-      return res.status(403).json(createErrorResponse('Apenas proprietários ou gestores da clínica podem configurar cadências.', 403))
-    }
 
     const config = await prisma.cadenceConfig.upsert({
       where: {

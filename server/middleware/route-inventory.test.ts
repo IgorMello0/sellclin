@@ -12,6 +12,10 @@ it('keeps every session exception explicit and backed by an existing route', () 
   for (const key of SESSION_EXCEPTIONS) expect(registered.has(key)).toBe(true)
   for (const row of manifest) {
     if (SESSION_EXCEPTIONS.has(`${row.method} ${row.path}`)) continue
+    if (row.source === 'server/routes/platform.ts') {
+      expect(row.guards).toContain('requirePlatformAdmin')
+      continue
+    }
     expect(row.guards.some(guard => guard === 'auth()' || guard === '...ownerOnly'), `${row.method} ${row.path}`).toBe(true)
   }
 })

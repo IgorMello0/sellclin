@@ -48,6 +48,12 @@ export const DEFAULT_MODULES = [
     icon: 'Package',
   },
   {
+    code: 'administracao_clinica',
+    name: 'Administração da clínica',
+    description: 'Permissões para gerenciar equipe, serviços e cadências',
+    icon: 'Settings',
+  },
+  {
     code: 'contratos',
     name: 'Contratos',
     description: 'Contratos e documentos',

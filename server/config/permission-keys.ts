@@ -1,5 +1,6 @@
 // Known granular permissions. Unknown/new keys remain denied until explicitly granted.
 export const PERMISSION_KEYS: Record<string, string[]> = {
+  administracao_clinica: ['gerenciarEquipe', 'gerenciarServicos', 'gerenciarCadencias'],
   dashboard: ['verFaturamento', 'verDesempenhoEquipe', 'verMetricasLeads'],
   agendamentos: ['verAgendamentosAlheios', 'criarAgendamentos', 'editarAgendamentos', 'cancelarAgendamentos'],
   clientes: ['verClientes', 'verLeads', 'exportarContatos', 'editarContatos', 'excluirContatos'],

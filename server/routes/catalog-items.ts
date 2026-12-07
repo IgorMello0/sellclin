@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { prisma } from '../prisma.js'
-import { auth, requireModule } from '../middleware/auth.js'
+import { auth } from '../middleware/auth.js'
+import { requireClinicAdministration } from '../middleware/clinic-administration.js'
 import { createErrorResponse, createSuccessResponse, parsePagination } from '../utils/response.js'
 import { getCompanyOwnerProfessionalId } from '../services/tenant.js'
 
@@ -44,7 +45,7 @@ router.get('/:id', auth(), async (req, res) => {
   res.json(createSuccessResponse(item))
 })
 
-router.post('/', auth(), requireModule('catalogos'), async (req, res) => {
+router.post('/', auth(), requireClinicAdministration('gerenciarServicos'), async (req, res) => {
   try {
     const { categoryId, name, description, price, imageUrl, status, durationMinutes } = req.body
     
@@ -74,7 +75,7 @@ router.post('/', auth(), requireModule('catalogos'), async (req, res) => {
   }
 })
 
-router.put('/:id', auth(), requireModule('catalogos'), async (req, res) => {
+router.put('/:id', auth(), requireClinicAdministration('gerenciarServicos'), async (req, res) => {
   try {
     const id = Number(req.params.id)
     const { categoryId, name, description, price, imageUrl, status, durationMinutes } = req.body
@@ -106,7 +107,7 @@ router.put('/:id', auth(), requireModule('catalogos'), async (req, res) => {
   }
 })
 
-router.delete('/:id', auth(), requireModule('catalogos'), async (req, res) => {
+router.delete('/:id', auth(), requireClinicAdministration('gerenciarServicos'), async (req, res) => {
   const id = Number(req.params.id)
   const professionalId = await getCompanyOwnerProfessionalId(req.user?.companyId)
   const current = await prisma.catalogItem.findFirst({ where: { id, companyId: req.user!.companyId!, professionalId }, select: { id: true } })

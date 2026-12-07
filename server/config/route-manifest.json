@@ -84,7 +84,8 @@
       "auth()",
       "actionPermissions('agendamentos')",
       "requireModule('agendamentos')",
-      "requireCompanyOwner()"
+      "requireCompanyOwner()",
+      "getAgendaSetup"
     ]
   },
   {
@@ -95,7 +96,8 @@
       "auth()",
       "actionPermissions('agendamentos')",
       "requireModule('agendamentos')",
-      "requireCompanyOwner()"
+      "requireCompanyOwner()",
+      "saveAgendaRules"
     ]
   },
   {
@@ -267,7 +269,8 @@
       "auth()",
       "requireModule('conversas')",
       "manage",
-      "requireModule('agendamentos')"
+      "requireModule('agendamentos')",
+      "getAgendaSetup"
     ]
   },
   {
@@ -308,7 +311,8 @@
       "auth()",
       "requireModule('conversas')",
       "manage",
-      "requireModule('agendamentos')"
+      "requireModule('agendamentos')",
+      "saveAgendaRules"
     ]
   },
   {
@@ -372,7 +376,7 @@
     "source": "server/routes/auth.ts",
     "guards": [
       "auth()",
-      "rateLimit({\r\n  windowMs: 15 * 60 * 1000,\r\n  limit: 10,\r\n  keyGenerator: req => `${req.user!.type}:${req.user!.id}`,\r\n  standardHeaders: true,\r\n  legacyHeaders: false,\r\n  handler: (_req, res) => { res.status(429).json(createErrorResponse('Muitas tentativas. Aguarde antes de tentar novamente.', 429)) },\r\n})",
+      "rateLimit({\n  windowMs: 15 * 60 * 1000,\n  limit: 10,\n  keyGenerator: req => `${req.user!.type}:${req.user!.id}`,\n  standardHeaders: true,\n  legacyHeaders: false,\n  handler: (_req, res) => { res.status(429).json(createErrorResponse('Muitas tentativas. Aguarde antes de tentar novamente.', 429)) },\n})",
       "changePassword"
     ]
   },
@@ -518,8 +522,7 @@
     "source": "server/routes/cadence.ts",
     "guards": [
       "auth()",
-      "requireModule('funnel')",
-      "auth()"
+      "requireClinicAdministration('gerenciarCadencias')"
     ]
   },
   {
@@ -528,8 +531,17 @@
     "source": "server/routes/cadence.ts",
     "guards": [
       "auth()",
-      "requireModule('funnel')",
-      "auth()"
+      "requireClinicAdministration('gerenciarCadencias')"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/cadence/funis",
+    "source": "server/routes/cadence.ts",
+    "guards": [
+      "auth()",
+      "requireClinicAdministration('gerenciarCadencias')",
+      "listFunnelConfigurations"
     ]
   },
   {
@@ -660,7 +672,7 @@
     "source": "server/routes/catalog-items.ts",
     "guards": [
       "auth()",
-      "requireModule('catalogos')"
+      "requireClinicAdministration('gerenciarServicos')"
     ]
   },
   {
@@ -669,7 +681,7 @@
     "source": "server/routes/catalog-items.ts",
     "guards": [
       "auth()",
-      "requireModule('catalogos')"
+      "requireClinicAdministration('gerenciarServicos')"
     ]
   },
   {
@@ -686,7 +698,7 @@
     "source": "server/routes/catalog-items.ts",
     "guards": [
       "auth()",
-      "requireModule('catalogos')"
+      "requireClinicAdministration('gerenciarServicos')"
     ]
   },
   {
@@ -1296,7 +1308,8 @@
       "auth()",
       "requireModule('funnel')",
       "ownerConfiguration",
-      "auth()"
+      "auth()",
+      "listFunnelConfigurations"
     ]
   },
   {
@@ -2324,6 +2337,24 @@
     "guards": [
       "auth()",
       "requireCompanyOwner()"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/usuarios/delegated",
+    "source": "server/routes/usuarios.ts",
+    "guards": [
+      "auth()",
+      "requireClinicAdministration('gerenciarEquipe')"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/usuarios/delegated/:id",
+    "source": "server/routes/usuarios.ts",
+    "guards": [
+      "auth()",
+      "requireClinicAdministration('gerenciarEquipe')"
     ]
   },
   {

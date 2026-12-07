@@ -49,7 +49,8 @@ import { SecuritySettingsView } from './settings/SecuritySettingsView';
 import DiscountSettingsView from './settings/DiscountSettingsView';
 
 import { useAuth } from '@/contexts/AuthContext';
-import { catalogsApi, professionalsApi, usuariosApi, permissionsApi, empresasApi, rolesApi, modulesApi, billingApi, type BillingStatus, type BillingUsage } from '@/lib/api';
+import { catalogsApi, usuariosApi, permissionsApi, empresasApi, rolesApi, modulesApi, billingApi, type BillingStatus, type BillingUsage } from '@/lib/api';
+import { loadAllPages } from '@/lib/funnel';
 import { LeadTransfer } from '@/components/team/LeadTransfer';
 import { RoleHelp } from '@/components/team/RoleHelp';
 import Profile from './Profile';
@@ -59,36 +60,16 @@ import Profile from './Profile';
 // -- COMPONENTES DE CONFIGURAÇÃO --
 
 const ServicosView = () => {
-  const { professional: authUser } = useAuth();
   const { toast } = useToast();
   const [services, setServices] = useState<any[]>([]);
-  const [targetProfId, setTargetProfId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [newService, setNewService] = useState({ name: '', price: '', durationMinutes: '30' });
 
-  const loadTargetProfessional = async () => {
-    try {
-      if (authUser?.role === 'profissional') {
-        setTargetProfId(Number(authUser.id));
-      } else {
-        // Para admins ou usuários de equipe, buscamos o profissional dono da clínica
-        const res = await professionalsApi.getAll({ pageSize: 1 });
-        if (res.success && res.data && res.data.length > 0) {
-          // Sempre pegamos o primeiro (dono) para gerenciar serviços da clínica
-          setTargetProfId(Number(res.data[0].id));
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const loadServices = async (profId: number) => {
+  const loadServices = async () => {
     try {
       setLoading(true);
-      const res = await catalogsApi.getAll({ professionalId: profId });
-      setServices(res.data || []);
+      setServices(await loadAllPages(catalogsApi.getAll));
     } catch (e) {
       toast({ title: 'Erro', description: 'Não foi possível carregar serviços', variant: 'destructive' });
     } finally {
@@ -96,33 +77,25 @@ const ServicosView = () => {
     }
   };
 
-  useEffect(() => {
-    loadTargetProfessional();
-  }, []);
-
-  useEffect(() => {
-    if (targetProfId) {
-      loadServices(targetProfId);
-    }
-  }, [targetProfId]);
+  useEffect(() => { void loadServices(); }, []);
 
   const handleSave = async () => {
-    if (!newService.name || !newService.price || !targetProfId) {
+    if (!newService.name || !newService.price) {
       toast({ title: 'Aviso', description: 'Preencha nome e preço', variant: 'destructive' });
       return;
     }
     try {
-      await catalogsApi.create({
-        professionalId: targetProfId,
+      const result = await catalogsApi.create({
         name: newService.name,
         price: parseFloat(newService.price.replace(',', '.')),
         durationMinutes: parseInt(newService.durationMinutes) || 30,
         status: 'ativo'
       });
+      if (!result.success) throw new Error(result.error?.message || 'Falha ao salvar');
       toast({ title: 'Sucesso', description: 'Serviço adicionado' });
       setIsAdding(false);
       setNewService({ name: '', price: '', durationMinutes: '30' });
-      loadServices(targetProfId);
+      void loadServices();
     } catch (e) {
       toast({ title: 'Erro', description: 'Falha ao salvar', variant: 'destructive' });
     }
@@ -130,9 +103,10 @@ const ServicosView = () => {
 
   const handleDelete = async (id: number) => {
     try {
-      await catalogsApi.delete(id);
+      const result = await catalogsApi.delete(id);
+      if (!result.success) throw new Error(result.error?.message || 'Falha ao remover');
       toast({ title: 'Sucesso', description: 'Serviço removido' });
-      if (targetProfId) loadServices(targetProfId);
+      void loadServices();
     } catch (e) {
       toast({ title: 'Erro', description: 'Falha ao remover', variant: 'destructive' });
     }
@@ -218,13 +192,15 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
   const [buyingUserExtra, setBuyingUserExtra] = useState(false);
   const [resendingInviteId, setResendingInviteId] = useState<number | null>(null);
   
-  const isOwner = professional?.role === 'profissional' || professional?.role === 'admin';
+  const isOwner = localStorage.getItem('userType') === 'professional';
   const [selectedClinicFilter, setSelectedClinicFilter] = useState<string>(professional?.companyId ? String(professional.companyId) : '');
 
   const validRoles = roles.filter((role) => role?.id !== undefined && role?.id !== null && (isSpecialistMode ? role.isSpecialist : !role.isSpecialist));
+  const getClinicRole = (user: any) => user.companyAccess?.find((access: any) =>
+    access.companyId === Number(selectedClinicFilter) && access.isActive)?.role ?? user.role;
   
   const filteredTeam = team.filter((user) => {
-    const isSpec = user.role?.isSpecialist || false;
+    const isSpec = getClinicRole(user)?.isSpecialist || false;
     const matchesMode = isSpecialistMode ? isSpec : !isSpec;
     if (!matchesMode) return false;
     
@@ -290,10 +266,7 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
   const loadTeam = async () => {
     try {
       setLoading(true);
-      const res = await usuariosApi.getAll({ pageSize: 50, allCompanies: true });
-      if (res.success && res.data) {
-        setTeam(res.data);
-      }
+      setTeam(await loadAllPages(params => usuariosApi.getAll({ ...params, allCompanies: isOwner })));
     } catch (e) {
       toast({ title: 'Erro', description: 'Não foi possível carregar a equipe', variant: 'destructive' });
     } finally {
@@ -312,13 +285,15 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
 
   useEffect(() => {
     loadTeam();
-    loadRoles();
-    loadClinicas();
-  }, []);
+    if (isOwner) {
+      loadRoles();
+      loadClinicas();
+    }
+  }, [isOwner]);
 
   useEffect(() => {
     const companyId = Number(selectedClinicFilter);
-    if (companyId) loadBillingUsage(companyId);
+    if (isOwner && companyId) loadBillingUsage(companyId);
   }, [selectedClinicFilter]);
 
   const handleBuyUserExtra = async () => {
@@ -350,20 +325,20 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
     
     setIsSavingMember(true);
     try {
-      const res = await usuariosApi.create({
+      const res = isOwner ? await usuariosApi.create({
         name: newMember.name,
         email: newMember.email,
         roleId: newMember.roleId ? Number(newMember.roleId) : null,
         isActive: true,
         companyIds: newMember.companyIds.length > 0 ? newMember.companyIds : undefined,
         leadRoutingWeight: newMember.leadRoutingWeight
-      });
+      }) : await usuariosApi.inviteByDelegate({ name: newMember.name, email: newMember.email });
       if (res.success) {
         toast({ title: 'Convite enviado', description: `${newMember.name} receberá um e-mail para definir a senha.` });
         setIsAdding(false);
         setNewMember({ name: '', email: '', roleId: '', companyIds: [], leadRoutingWeight: 1 });
         loadTeam();
-        loadBillingUsage(Number(selectedClinicFilter) || undefined);
+        if (isOwner) loadBillingUsage(Number(selectedClinicFilter) || undefined);
       } else {
         throw new Error(res.error?.message || 'Erro ao adicionar');
       }
@@ -392,12 +367,13 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
 
   const handleDeleteMember = async (id: number) => {
     try {
-      const res = await usuariosApi.delete(id);
+      if (!isOwner && !window.confirm('Remover o acesso deste colaborador à clínica atual?')) return;
+      const res = isOwner ? await usuariosApi.delete(id) : await usuariosApi.removeByDelegate(id);
       if (res.success) {
         toast({ title: 'Sucesso', description: 'Membro removido da equipe.' });
         if (selectedUserId === id) setSelectedUserId(null);
         loadTeam();
-        loadBillingUsage(Number(selectedClinicFilter) || undefined);
+        if (isOwner) loadBillingUsage(Number(selectedClinicFilter) || undefined);
       }
     } catch (e: any) {
       toast({ title: 'Erro', description: e.message, variant: 'destructive' });
@@ -409,7 +385,7 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
     try {
       const res = await permissionsApi.getUserPermissions(userId);
       if (res.success && res.data) {
-        const officialModuleCodes = ['dashboard', 'agendamentos', 'clientes', 'funnel', 'metas', 'tarefas', 'campanhas', 'conversas', 'catalogos', 'pagamentos', 'relatorios', 'contratos', 'integrations'];
+        const officialModuleCodes = ['dashboard', 'agendamentos', 'clientes', 'funnel', 'metas', 'tarefas', 'campanhas', 'conversas', 'catalogos', 'pagamentos', 'relatorios', 'contratos', 'integrations', 'administracao_clinica'];
         const filtered = res.data.filter((p: any) => officialModuleCodes.includes(p.moduleCode));
         setUserPermissions(filtered);
       }
@@ -638,7 +614,7 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
               <Label>E-mail (Login)</Label>
               <Input type="email" value={newMember.email} onChange={e => setNewMember({...newMember, email: e.target.value})} placeholder="maria@clinica.com" />
             </div>
-            <div className="space-y-2">
+            {isOwner && <div className="space-y-2">
               <div className="flex items-center gap-1"><Label>Cargo / Função</Label>{validRoles.find(r => String(r.id) === newMember.roleId) && <RoleHelp role={validRoles.find(r => String(r.id) === newMember.roleId)!} />}</div>
               <Select value={newMember.roleId} onValueChange={v => setNewMember({...newMember, roleId: v})}>
                 <SelectTrigger className="h-9 text-sm bg-background">
@@ -652,10 +628,10 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            
+            </div>}
+            {!isOwner && <p className="text-sm text-muted-foreground sm:col-span-2">O proprietário define o cargo depois que você enviar o convite.</p>}
 
-            {clinicas.length > 0 && (
+            {isOwner && clinicas.length > 0 && (
               <div className="space-y-2 sm:col-span-2 mt-2">
                 <Label className="mb-2 block">Acesso às Clínicas (Multi-Tenancy)</Label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border rounded-lg p-4 bg-background/50">
@@ -697,11 +673,13 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
           <div className="text-sm text-center py-8 text-muted-foreground border border-dashed rounded-lg">
             Nenhum {isSpecialistMode ? 'especialista' : 'membro'} cadastrado.
           </div>
-        ) : filteredTeam.map((u) => (
+        ) : filteredTeam.map((u) => {
+          const role = getClinicRole(u);
+          return (
           <div key={u.id}>
             <div 
               className={`flex justify-between items-center p-3 border rounded-lg hover:bg-muted transition-colors cursor-pointer ${selectedUserId === u.id ? 'border-primary bg-primary/5' : ''}`}
-              onClick={() => handleSelectUser(u)}
+              onClick={isOwner ? () => handleSelectUser(u) : undefined}
             >
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white font-bold text-xs uppercase">
@@ -718,9 +696,9 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {getRoleBadge(u.role?.name)}
-                {u.role && <RoleHelp role={u.role} />}
-                {(!u.isActive || !u.emailVerified) && (
+                {getRoleBadge(role?.name)}
+                {role && <RoleHelp role={role} />}
+                {isOwner && (!u.isActive || !u.emailVerified) && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -732,17 +710,18 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
                     {resendingInviteId === u.id ? 'Enviando...' : 'Reenviar'}
                   </Button>
                 )}
-                <Button 
-                  variant="ghost" size="sm" 
+                {(isOwner || (String(u.id) !== String(professional?.id) && !role?.isAdmin && !role?.isManager)) && <Button
+                  aria-label="Remover da equipe"
+                  variant="ghost" size="sm"
                   onClick={(e) => { e.stopPropagation(); handleDeleteMember(u.id); }} 
                   className="text-red-500 hover:text-red-600 hover:bg-red-50 h-7 w-7 p-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                </Button>
+                </Button>}
               </div>
             </div>
 
-            {selectedUserId === u.id && editingMember && (
+            {isOwner && selectedUserId === u.id && editingMember && (
               <div className="mt-2 p-5 border rounded-lg bg-background space-y-6 animate-in slide-in-from-top-2 duration-200 shadow-inner">
                 {/* Editar Perfil */}
                 <div className="space-y-4">
@@ -872,7 +851,8 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <AlertDialog open={!!roleChangePrompt} onOpenChange={(open) => !open && setRoleChangePrompt(null)}>
@@ -1082,6 +1062,11 @@ const InfoNegocioView = () => {
 };
 
 const SUB_PERMISSIONS_CONFIG: Record<string, Array<{ key: string; label: string }>> = {
+  administracao_clinica: [
+    { key: 'gerenciarEquipe', label: 'Convidar e remover colaboradores' },
+    { key: 'gerenciarServicos', label: 'Gerenciar serviços e procedimentos' },
+    { key: 'gerenciarCadencias', label: 'Configurar cadências de contatos' },
+  ],
   dashboard: [
     { key: 'verFaturamento', label: 'Ver Faturamento e Receita' },
     { key: 'verDesempenhoEquipe', label: 'Ver Desempenho da Equipe' },
@@ -1142,7 +1127,7 @@ const CargosView = () => {
     try {
       const res = await modulesApi.getAll();
       if (res.success) {
-        const officialModuleCodes = ['dashboard', 'agendamentos', 'clientes', 'funnel', 'metas', 'tarefas', 'campanhas', 'conversas', 'catalogos', 'pagamentos', 'relatorios', 'contratos', 'integrations'];
+        const officialModuleCodes = ['dashboard', 'agendamentos', 'clientes', 'funnel', 'metas', 'tarefas', 'campanhas', 'conversas', 'catalogos', 'pagamentos', 'relatorios', 'contratos', 'integrations', 'administracao_clinica'];
         const filtered = (res.data || []).filter((m: any) => officialModuleCodes.includes(m.code));
         setModules(filtered);
       } else {
@@ -2116,9 +2101,14 @@ const Settings = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [selectedKey, setSelectedKey] = useState('profile');
-  const { professional: authUser } = useAuth();
+  const { professional: authUser, hasPermission } = useAuth();
   const isOwner = localStorage.getItem('userType') === 'professional';
 
+
+  const canManageTeam = hasPermission('administracao_clinica', 'gerenciarEquipe');
+  const canManageServices = hasPermission('administracao_clinica', 'gerenciarServicos');
+  const canManageCadences = hasPermission('administracao_clinica', 'gerenciarCadencias');
+  const delegated = { team: canManageTeam, services: canManageServices, cadence: canManageCadences };
 
   const settingsSections: SettingsSection[] = [
     {
@@ -2156,7 +2146,7 @@ const Settings = () => {
   ];
 
   const visibleSections = settingsSections
-    .map(section => ({ ...section, items: section.items.filter(item => !item.ownerOnly || isOwner) }))
+    .map(section => ({ ...section, items: section.items.filter(item => !item.ownerOnly || isOwner || delegated[item.key as keyof typeof delegated]) }))
     .filter(section => section.items.length > 0);
 
   const allItems = visibleSections.flatMap(section => section.items);
@@ -2178,7 +2168,7 @@ const Settings = () => {
     } else {
       setSelectedKey('profile');
     }
-  }, [isOwner, location.pathname, location.search, navigate]);
+  }, [isOwner, canManageTeam, canManageServices, canManageCadences, location.pathname, location.search, navigate]);
 
   const handleSelect = (item: SettingsItem) => {
     setSelectedKey(item.key);
@@ -2244,7 +2234,7 @@ const Settings = () => {
             </div>
           )}
 
-          {ActiveView && <ActiveView name={selectedItem?.name} />}
+          {ActiveView && <ActiveView key={String(authUser?.companyId) + selectedItem?.key} name={selectedItem?.name} />}
         </section>
       </div>
     </div>

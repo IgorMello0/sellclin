@@ -1,8 +1,13 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
-vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>({professional:{id:1,role:'profissional'},hasPermission:()=>true})}));
+const auth = vi.hoisted(() => ({ role: 'profissional', grants: [] as string[] }));
+vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>({
+  professional:{id:'1',role:auth.role, companyId:4},
+  hasPermission:(_module:string, key:string)=> auth.grants.includes(key),
+})}));
 vi.mock('@/pages/Profile',()=>({default:function ProfileMock(){const navigate=useNavigate();return <button onClick={()=>navigate('/configuracoes?tab=seguranca')}>Atalho de senha</button>}}));
+vi.mock('@/pages/settings/CadenceSettingsView', () => ({ default: () => <p>Editor de cadências</p> }));
 import Settings from './Settings';
 afterEach(cleanup);
 it('switches from the profile shortcut to security without reloading the page',async()=>{
@@ -10,4 +15,22 @@ it('switches from the profile shortcut to security without reloading the page',a
  fireEvent.click(screen.getByRole('button',{name:'Atalho de senha'}));
  expect(await screen.findByLabelText('Senha Atual')).toBeTruthy();
  expect(screen.queryByRole('button',{name:'Atalho de senha'})).toBeNull();
+});
+
+it('shows only the delegated clinic settings for a team member', async () => {
+  auth.role = 'admin';
+  auth.grants = ['gerenciarCadencias'];
+  render(<MemoryRouter initialEntries={['/configuracoes?tab=cadencia']}><Settings /></MemoryRouter>);
+  expect(await screen.findByText('Editor de cadências')).toBeTruthy();
+  for (const label of ['Equipe', 'Servicos', 'Cargos', 'Planos e Cobrança']) {
+    expect(screen.queryByRole('button', { name: new RegExp('^' + label) })).toBeNull();
+  }
+});
+
+it('does not open clinic settings from a direct URL for an administrator without the grant', () => {
+  auth.role = 'admin';
+  auth.grants = [];
+  render(<MemoryRouter initialEntries={['/configuracoes?tab=equipe']}><Settings /></MemoryRouter>);
+  expect(screen.getByRole('button', { name: 'Atalho de senha' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Equipe/ })).toBeNull();
 });

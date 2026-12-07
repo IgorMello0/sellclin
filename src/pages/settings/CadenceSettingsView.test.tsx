@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ getAll: vi.fn(), getByStage: vi.fn(), update: vi.fn(), toast: vi.fn() }));
-vi.mock('@/lib/api', () => ({ funnelConfigApi: {getAll: api.getAll}, cadenceApi: {getByStage:api.getByStage, update:api.update} }));
+vi.mock('@/lib/api', () => ({ cadenceApi: {getFunnels: api.getAll, getByStage:api.getByStage, update:api.update} }));
 vi.mock('@/hooks/use-toast', () => ({useToast:()=>({toast:api.toast})}));
 vi.mock('@/components/ui/select', () => ({
  Select: ({children,value,onValueChange,disabled}:any)=><select value={value} onChange={e=>onValueChange(e.target.value)} disabled={disabled}><option value="">Selecione</option>{children}</select>,

@@ -454,7 +454,7 @@ export function AppTopNavbar() {
                     <span className="material-symbols-outlined text-[20px] text-slate-400">person_outline</span>
                     Meu Perfil
                   </Link>
-                  {(professional?.role === 'admin' || professional?.role === 'profissional') && (
+                  {(professional?.role === 'admin' || professional?.role === 'profissional' || hasModuleAccess('administracao_clinica')) && (
                     <Link
                       to="/configuracoes"
                       onClick={() => setMenuOpen(false)}
@@ -531,7 +531,7 @@ export function AppTopNavbar() {
                 <span className="material-symbols-outlined text-[22px] text-slate-500">person_outline</span>
                 Meu Perfil
               </Link>
-              {(professional?.role === 'admin' || professional?.role === 'profissional') && (
+              {(professional?.role === 'admin' || professional?.role === 'profissional' || hasModuleAccess('administracao_clinica')) && (
                 <Link
                   to="/configuracoes"
                   className="flex items-center gap-4 px-4 py-3.5 rounded-xl text-sm font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-all"
