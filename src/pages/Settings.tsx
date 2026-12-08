@@ -1925,16 +1925,16 @@ const Settings = () => {
       title: 'Conta',
       items: [
         { key: 'profile', name: 'Perfil', description: 'Dados pessoais e foto do usuario', icon: 'person' },
-        { key: 'security', name: 'Seguranca', description: 'Senha e acesso da conta', icon: 'lock' },
-        { key: 'notifications', name: 'Notificacoes', description: 'Alertas e preferencias', icon: 'notifications' },
+        { key: 'security', name: 'Segurança', description: 'Senha e acesso da conta', icon: 'lock' },
+        { key: 'notifications', name: 'Notificações', description: 'Alertas e preferencias', icon: 'notifications' },
       ],
     },
     {
-      title: 'Organizacao',
+      title: 'Organização',
       items: [
         { key: 'atendimento', name: 'Assistente inteligente', description: 'Gerencie o atendimento pelo WhatsApp', icon: 'smart_toy', ownerOnly: true },
-        { key: 'business', name: 'Clinica', description: 'Dados comerciais da empresa', icon: 'business', ownerOnly: true },
-        { key: 'services', name: 'Servicos', description: 'Servicos oferecidos', icon: 'medical_services', ownerOnly: true },
+        { key: 'business', name: 'Clínica', description: 'Dados comerciais da empresa', icon: 'business', ownerOnly: true },
+        { key: 'services', name: 'Serviços', description: 'Serviços oferecidos', icon: 'medical_services', ownerOnly: true },
         { key: 'team', name: 'Equipe', description: 'Usuarios e convites', icon: 'group', ownerOnly: true },
         { key: 'specialists', name: 'Especialistas', description: 'Gerenciar prestadores', icon: 'medical_information', ownerOnly: true },
         { key: 'roles', name: 'Cargos', description: 'Funcoes e permissoes', icon: 'badge', ownerOnly: true },
@@ -1995,16 +1995,11 @@ const Settings = () => {
   };
 
   return (
-    <div className="w-full space-y-6 p-4 sm:p-6 md:p-8 relative">
-      <div className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Configuracoes</h1>
-        <p className="text-sm sm:text-base text-muted-foreground">
-          Gerencie sua conta, equipe, clinicas e preferencias do sistema.
-        </p>
-      </div>
+    <div className="@container/settings w-full space-y-4 sm:space-y-6">
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Configurações</h1>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm h-fit lg:sticky lg:top-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 @min-[900px]/settings:grid-cols-[240px_minmax(0,1fr)]">
+        <aside aria-label="Seções de configurações" className="sticky top-6 hidden h-fit rounded-2xl border border-slate-200 bg-white p-3 shadow-sm @min-[900px]/settings:block">
           <div className="space-y-4">
             {visibleSections.map(section => (
               <div key={section.title}>
@@ -2016,6 +2011,7 @@ const Settings = () => {
                       <button
                         key={item.key}
                         type="button"
+                        aria-current={active || undefined}
                         onClick={() => handleSelect(item)}
                         className={`w-full rounded-xl px-3 py-2.5 text-left transition ${active ? 'bg-slate-950 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
                       >
@@ -2035,15 +2031,34 @@ const Settings = () => {
           </div>
         </aside>
 
-        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+        <section aria-labelledby="settings-section-title" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           {selectedItem && (
             <div className="mb-5 border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-600">
+              <div className="relative @min-[900px]/settings:hidden">
+                <span aria-hidden="true" className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] text-slate-600">{selectedItem.icon}</span>
+                <select
+                  aria-label="Seção de configurações"
+                  value={selectedItem.key}
+                  onChange={event => {
+                    const item = allItems.find(item => item.key === event.target.value);
+                    if (item) handleSelect(item);
+                  }}
+                  className="min-h-11 w-full appearance-none truncate rounded-xl border border-slate-200 bg-slate-50 py-2 pl-10 pr-10 text-sm font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  {visibleSections.map(section => (
+                    <optgroup key={section.title} label={section.title}>
+                      {section.items.map(item => <option key={item.key} value={item.key}>{item.name}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600" />
+              </div>
+              <div className="sr-only @min-[900px]/settings:not-sr-only @min-[900px]/settings:flex @min-[900px]/settings:items-center @min-[900px]/settings:gap-3">
+                <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600">
                   <span className="material-symbols-outlined text-[20px]">{selectedItem.icon}</span>
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900">{selectedItem.name}</h2>
+                  <h2 id="settings-section-title" className="text-xl font-bold text-slate-900">{selectedItem.name}</h2>
                   <p className="text-sm text-muted-foreground">{selectedItem.description}</p>
                 </div>
               </div>

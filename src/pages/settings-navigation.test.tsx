@@ -18,13 +18,26 @@ it('switches from the profile shortcut to security without reloading the page',a
  expect(screen.queryByRole('button',{name:'Atalho de senha'})).toBeNull();
 });
 
+it('opens the requested section and switches sections from the compact selector', async () => {
+  render(<MemoryRouter initialEntries={['/configuracoes?tab=seguranca']}><Settings /></MemoryRouter>);
+  const selector = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Seção de configurações' });
+  expect(selector.value).toBe('security');
+  expect(await screen.findByLabelText('Senha Atual')).toBeTruthy();
+
+  fireEvent.change(selector, { target: { value: 'profile' } });
+
+  expect(await screen.findByRole('button', { name: 'Atalho de senha' })).toBeTruthy();
+  expect(selector.value).toBe('profile');
+});
+
 it('shows only the delegated clinic settings for a team member', async () => {
   auth.role = 'admin';
   auth.grants = ['gerenciarCadencias'];
   render(<MemoryRouter initialEntries={['/configuracoes?tab=cadencia']}><Settings /></MemoryRouter>);
   expect(await screen.findByText('Editor de cadências')).toBeTruthy();
-  for (const label of ['Equipe', 'Servicos', 'Cargos', 'Planos e Cobrança']) {
+  for (const label of ['Equipe', 'Serviços', 'Cargos', 'Planos e Cobrança']) {
     expect(screen.queryByRole('button', { name: new RegExp('^' + label) })).toBeNull();
+    expect(screen.queryByRole('option', { name: label })).toBeNull();
   }
 });
 
