@@ -1988,10 +1988,10 @@ const Settings = () => {
 
   const handleSelect = (item: SettingsItem) => {
     setSelectedKey(item.key);
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', tabSlugs[item.key] || item.key);
-    url.searchParams.delete('view');
-    navigate(`${url.pathname}${url.search}`, { replace: true });
+    const params = new URLSearchParams(location.search);
+    params.set('tab', tabSlugs[item.key] || item.key);
+    params.delete('view');
+    navigate(`${location.pathname}?${params.toString()}`, { replace: true });
   };
 
   return (
@@ -1999,7 +1999,7 @@ const Settings = () => {
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Configurações</h1>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 @min-[900px]/settings:grid-cols-[240px_minmax(0,1fr)]">
-        <aside aria-label="Seções de configurações" className="sticky top-6 hidden h-fit rounded-2xl border border-slate-200 bg-white p-3 shadow-sm @min-[900px]/settings:block">
+        <aside aria-label="Seções de configurações" className="sticky top-6 hidden h-fit max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3 shadow-sm @min-[900px]/settings:block">
           <div className="space-y-4">
             {visibleSections.map(section => (
               <div key={section.title}>
@@ -2016,7 +2016,7 @@ const Settings = () => {
                         className={`w-full rounded-xl px-3 py-2.5 text-left transition ${active ? 'bg-slate-950 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
                       >
                         <div className="flex items-center gap-3">
-                          <span className={`material-symbols-outlined text-[18px] ${active ? 'text-orange-400' : 'text-slate-400'}`}>{item.icon}</span>
+                          <span aria-hidden="true" className={`material-symbols-outlined text-[18px] ${active ? 'text-orange-400' : 'text-slate-400'}`}>{item.icon}</span>
                           <div className="min-w-0">
                             <p className="truncate text-sm font-bold">{item.name}</p>
                             <p className={`truncate text-[11px] ${active ? 'text-slate-300' : 'text-slate-400'}`}>{item.description}</p>

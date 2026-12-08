@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { ScrollToTop } from '@/components/ScrollToTop';
 const auth = vi.hoisted(() => ({ role: 'profissional', grants: [] as string[] }));
 vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>({
   professional:{id:'1',role:auth.role, companyId:4},
@@ -10,7 +11,10 @@ vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>({
 vi.mock('@/pages/Profile',()=>({default:function ProfileMock(){const navigate=useNavigate();return <button onClick={()=>navigate('/configuracoes?tab=seguranca')}>Atalho de senha</button>}}));
 vi.mock('@/pages/settings/CadenceSettingsView', () => ({ default: () => <p>Editor de cadências</p> }));
 import Settings from './Settings';
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 it('switches from the profile shortcut to security without reloading the page',async()=>{
  render(<MemoryRouter initialEntries={['/configuracoes?tab=perfil']}><Settings/></MemoryRouter>);
  fireEvent.click(screen.getByRole('button',{name:'Atalho de senha'}));
@@ -18,16 +22,22 @@ it('switches from the profile shortcut to security without reloading the page',a
  expect(screen.queryByRole('button',{name:'Atalho de senha'})).toBeNull();
 });
 
-it('opens the requested section and switches sections from the compact selector', async () => {
-  render(<MemoryRouter initialEntries={['/configuracoes?tab=seguranca']}><Settings /></MemoryRouter>);
+it('preserves scroll when switching sections from the selector or sidebar', async () => {
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  render(<MemoryRouter initialEntries={['/configuracoes?tab=seguranca']}><ScrollToTop /><Settings /></MemoryRouter>);
   const selector = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Seção de configurações' });
   expect(selector.value).toBe('security');
   expect(await screen.findByLabelText('Senha Atual')).toBeTruthy();
+  expect(scrollTo).toHaveBeenCalledOnce();
+  scrollTo.mockClear();
 
   fireEvent.change(selector, { target: { value: 'profile' } });
 
   expect(await screen.findByRole('button', { name: 'Atalho de senha' })).toBeTruthy();
   expect(selector.value).toBe('profile');
+  fireEvent.click(screen.getByRole('button', { name: /^Segurança/ }));
+  expect(await screen.findByLabelText('Senha Atual')).toBeTruthy();
+  expect(scrollTo).not.toHaveBeenCalled();
 });
 
 it('shows only the delegated clinic settings for a team member', async () => {
