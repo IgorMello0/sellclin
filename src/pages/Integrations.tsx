@@ -112,7 +112,6 @@ type GoogleCalendarStatus = {
 type IntegrationOption = {
   id: IntegrationKey;
   title: string;
-  eyebrow: string;
   description: string;
   status: string;
   available: boolean;
@@ -125,8 +124,7 @@ const integrationOptions: IntegrationOption[] = [
   {
     id: 'whatsappCoexistence',
     title: 'WhatsApp Oficial',
-    eyebrow: 'Coexistencia',
-    description: 'Mantenha o WhatsApp Business no celular e conecte o mesmo numero ao SellClin.',
+    description: 'Use o mesmo número no celular e no SellClin.',
     status: 'Disponivel',
     available: true,
     logo: (
@@ -138,9 +136,8 @@ const integrationOptions: IntegrationOption[] = [
   },
   {
     id: 'whatsappUazapi',
-    title: 'WhatsApp Nao Oficial',
-    eyebrow: 'QR Code',
-    description: 'Conecte por QR Code ou codigo de pareamento quando nao usar Meta.',
+    title: 'WhatsApp por QR Code',
+    description: 'Conexão alternativa por QR Code ou código de pareamento.',
     status: 'Disponivel',
     available: true,
     logo: (
@@ -153,7 +150,6 @@ const integrationOptions: IntegrationOption[] = [
   {
     id: 'instagram',
     title: 'Instagram',
-    eyebrow: 'Social messaging',
     description: 'Receba DMs e comentarios do Instagram na central de conversas.',
     status: 'Em breve',
     available: false,
@@ -162,7 +158,6 @@ const integrationOptions: IntegrationOption[] = [
   {
     id: 'messenger',
     title: 'Messenger',
-    eyebrow: 'Meta inbox',
     description: 'Atenda conversas vindas do Facebook Messenger no mesmo fluxo.',
     status: 'Em breve',
     available: false,
@@ -171,7 +166,6 @@ const integrationOptions: IntegrationOption[] = [
   {
     id: 'googleCalendar',
     title: 'Google Calendar',
-    eyebrow: 'Agenda',
     description: 'Sincronize a agenda da clinica com o Google Calendar.',
     status: 'Disponivel',
     available: true,
@@ -198,6 +192,7 @@ const Integrations = () => {
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationKey | null>(null);
   const [workingKey, setWorkingKey] = useState<IntegrationKey | 'meta-webhook-repair' | 'meta-save' | 'meta-disconnect' | 'uazapi-qr' | 'uazapi-pair' | 'uazapi-disconnect' | 'google-resync' | 'google-disconnect' | null>(null);
   const [metaStatus, setMetaStatus] = useState<MetaStatus | null>(null);
+  const [metaStatusError, setMetaStatusError] = useState(false);
   const [metaForm, setMetaForm] = useState<MetaForm>(emptyMetaForm);
   const [uazapiStatus, setUazapiStatus] = useState<UazapiStatus | null>(null);
   const [googleCalendarStatus, setGoogleCalendarStatus] = useState<GoogleCalendarStatus | null>(null);
@@ -206,26 +201,42 @@ const Integrations = () => {
   const [uazapiMethod, setUazapiMethod] = useState<'qr' | 'pairing'>('qr');
   const [showToken, setShowToken] = useState(false);
   const selectedOption = integrationOptions.find(option =>
-    option.id === selectedIntegration && (!option.id.startsWith('whatsapp') || canUseWhatsApp));
+    (option.id === selectedIntegration || (selectedIntegration === 'whatsappOfficial' && option.id === 'whatsappCoexistence')) &&
+    (!option.id.startsWith('whatsapp') || canUseWhatsApp));
+
+  const needsMetaRepair = Boolean(metaStatus?.connected && (!metaStatus.webhookConfigured ||
+    (metaStatus.officialMode === 'coexistence' && (!metaStatus.coexistenceWebhookFieldsRequested || !metaStatus.phoneNumberWebhookOverrideConfigured))));
 
   const loadMetaStatus = async () => {
-    const response = await whatsappMetaApi.status();
-    if (!response.success) {
-      throw new Error(response.error?.message || 'Nao foi possivel consultar WhatsApp Oficial.');
-    }
+    setMetaStatusError(false);
+    try {
+      const response = await whatsappMetaApi.status();
+      if (!response.success) throw new Error(response.error?.message || 'Não foi possível consultar o WhatsApp.');
 
-    const data = response.data || {};
-    setMetaStatus(data);
-    setMetaForm((current) => ({
-      ...current,
-      phoneNumberId: data.phoneNumberId || '',
-      wabaId: data.wabaId || '',
-      businessId: data.businessId || '',
-      accessToken: '',
-      webhookVerifyToken: data.webhookVerifyToken || '',
-      twoStepPin: '',
-      displayPhoneNumber: data.displayPhoneNumber || '',
-    }));
+      const data = response.data || {};
+      setMetaStatus(data);
+      setMetaForm((current) => ({
+        ...current,
+        phoneNumberId: data.phoneNumberId || '',
+        wabaId: data.wabaId || '',
+        businessId: data.businessId || '',
+        accessToken: '',
+        webhookVerifyToken: data.webhookVerifyToken || '',
+        twoStepPin: '',
+        displayPhoneNumber: data.displayPhoneNumber || '',
+      }));
+    } catch (error) {
+      setMetaStatusError(true);
+      throw error;
+    }
+  };
+
+  const refreshMetaStatus = async () => {
+    try {
+      await loadMetaStatus();
+    } catch {
+      toast({ title: 'Não foi possível atualizar a conexão', variant: 'destructive' });
+    }
   };
 
   const loadUazapiStatus = async () => {
@@ -369,14 +380,14 @@ const Integrations = () => {
   const repairMetaWebhook = async () => {
     setWorkingKey('meta-webhook-repair');
     try {
-      const response = await whatsappMetaApi.repairWebhook('coexistence');
+      const response = await whatsappMetaApi.repairWebhook(metaStatus?.officialMode);
       if (!response.success) throw new Error(response.error?.message || 'Nao foi possivel reparar o recebimento.');
       const awaitingPhoneEcho = response.data?.awaitingPhoneEcho;
       toast({
         title: awaitingPhoneEcho ? 'Sincronizacao solicitada' : 'Recebimento configurado',
         description: awaitingPhoneEcho
           ? 'Agora envie uma mensagem pelo WhatsApp Business no celular para confirmar que ela chega ao SellClin.'
-          : 'O webhook desta clinica foi atualizado na Meta.',
+          : 'Confira suas conversas para verificar o recebimento.',
       });
       await loadMetaStatus();
     } catch (error: any) {
@@ -496,7 +507,7 @@ const Integrations = () => {
       return !!metaStatus?.connected && metaStatus.officialMode !== 'coexistence';
     }
     if (key === 'whatsappCoexistence') {
-      return !!metaStatus?.connected && metaStatus.officialMode === 'coexistence';
+      return !!metaStatus?.connected;
     }
     if (key === 'whatsappUazapi') return !!uazapiStatus?.connected;
     if (key === 'googleCalendar') return googleCalendarStatus?.status === 'connected';
@@ -506,7 +517,8 @@ const Integrations = () => {
   const renderIntegrationCard = (option: IntegrationOption) => {
     const connected = isIntegrationConnected(option.id);
     const isWhatsApp = option.id.startsWith('whatsapp');
-    const hasGoogleError = option.id === 'googleCalendar' && googleCalendarStatus?.status === 'error';
+    const needsAttention = (option.id === 'googleCalendar' && googleCalendarStatus?.status === 'error') ||
+      (option.id === 'whatsappCoexistence' && (needsMetaRepair || metaStatusError));
 
     return (
       <button
@@ -520,7 +532,7 @@ const Integrations = () => {
             {option.logo}
           </div>
           <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${
-            hasGoogleError
+            needsAttention
               ? 'bg-red-50 text-red-700'
               : connected
               ? 'bg-emerald-50 text-emerald-700'
@@ -529,11 +541,10 @@ const Integrations = () => {
                 : 'bg-slate-100 text-slate-400'
           }`}>
             {connected && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
-            {hasGoogleError ? 'Atenção' : connected ? 'Conectado' : option.status}
+            {needsAttention ? 'Precisa de atenção' : connected ? 'Conectado' : option.status}
           </span>
         </div>
         <div className="mt-5 w-full">
-          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">{option.eyebrow}</p>
           <div className="mt-1 flex items-center justify-between gap-3">
             <h3 className="text-base font-black text-slate-950">{option.title}</h3>
             <ArrowRight size={17} className="shrink-0 text-slate-300 transition group-hover:translate-x-1 group-hover:text-orange-500" />
@@ -562,13 +573,12 @@ const Integrations = () => {
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-col gap-3 border-b border-slate-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-[11px] font-black uppercase tracking-[0.28em] text-orange-500">Central de canais</p>
             <h1 className="mt-1 text-2xl font-black text-slate-950 sm:text-3xl">Integrações</h1>
             <p className="mt-1 max-w-2xl text-sm font-medium text-slate-500">
-              Conecte os canais usados pela clínica e acompanhe cada configuração separadamente.
+              Conecte os canais usados pela clínica.
             </p>
           </div>
-          {canUseWhatsApp && <Button variant="outline" onClick={() => navigate('/conversas')} className="w-full sm:w-auto">
+          {canUseWhatsApp && !selectedOption && <Button variant="outline" onClick={() => navigate('/conversas')} className="w-full sm:w-auto">
             <MessagesSquare size={16} className="mr-2" />
             Abrir conversas
           </Button>}
@@ -595,11 +605,11 @@ const Integrations = () => {
               <Link2 size={18} className="text-blue-600" />
               <div>
                 <h2 className="text-base font-black text-slate-950">Outros canais</h2>
-                <p className="text-xs font-medium text-slate-500">Agenda e redes sociais da clínica.</p>
+                <p className="text-xs font-medium text-slate-500">Conecte a agenda da clínica.</p>
               </div>
             </div>
             <div className="grid gap-3 md:grid-cols-3">
-              {integrationOptions.filter((option) => !option.id.startsWith('whatsapp')).map(renderIntegrationCard)}
+              {integrationOptions.filter(option => option.available && !option.id.startsWith('whatsapp')).map(renderIntegrationCard)}
             </div>
           </section>
         </div>
@@ -624,22 +634,24 @@ const Integrations = () => {
                   {selectedOption.logo}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">{selectedOption.eyebrow}</p>
                   <CardTitle className="mt-0.5 break-words text-xl">{selectedOption.title}</CardTitle>
                   <CardDescription className="break-words">{selectedOption.description}</CardDescription>
                 </div>
               </div>
               <span className={`inline-flex w-fit items-center gap-2 rounded-full px-3 py-1.5 text-xs font-black ${
-                isIntegrationConnected(selectedOption.id) ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                selectedOption.id === 'whatsappCoexistence' && (needsMetaRepair || metaStatusError)
+                  ? 'bg-amber-50 text-amber-800'
+                  : isIntegrationConnected(selectedOption.id) ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
               }`}>
                 <span className={`h-2 w-2 rounded-full ${isIntegrationConnected(selectedOption.id) ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                {isIntegrationConnected(selectedOption.id) ? 'Conectado' : 'Não conectado'}
+                {selectedOption.id === 'whatsappCoexistence' && (needsMetaRepair || metaStatusError) ? 'Precisa de atenção' :
+                  selectedOption.id === 'whatsappCoexistence' && !metaStatus ? 'Consultando' : isIntegrationConnected(selectedOption.id) ? 'Conectado' : 'Não conectado'}
               </span>
             </div>
           </CardHeader>
           <CardContent className="p-4 sm:p-5">
             {selectedIntegration === 'whatsappOfficial' && (
-              <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1fr)_280px]">
+              <div className="min-w-0">
                 <div className="min-w-0 space-y-5">
                   {!metaStatus?.serverSecretConfigured && (
                     <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
@@ -674,7 +686,7 @@ const Integrations = () => {
 
                   <details className="group rounded-lg border border-slate-200 bg-white">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-4 font-black text-slate-900">
-                      <span className="flex items-center gap-2"><ShieldCheck size={17} className="text-slate-500" /> Configuração manual</span>
+                      <span className="flex items-center gap-2"><ShieldCheck size={17} className="text-slate-500" /> Configuração para o suporte</span>
                       <ChevronDown size={17} className="text-slate-400 transition group-open:rotate-180" />
                     </summary>
                     <div className="space-y-5 border-t border-slate-100 p-4">
@@ -747,14 +759,14 @@ const Integrations = () => {
                     </p>
                   </div>
                     </div>
-                  </details>
-
-                  <div className="flex flex-col gap-2 sm:flex-row">
                     <Button onClick={saveMetaConfig} disabled={workingKey === 'meta-save'} className="font-bold">
                       {workingKey === 'meta-save' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <CheckCircle2 size={16} className="mr-2" />}
                       Salvar WhatsApp Oficial
                     </Button>
-                    <Button variant="outline" onClick={() => loadMetaStatus()} disabled={!!workingKey} className="font-bold">
+                  </details>
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button variant="outline" onClick={() => void refreshMetaStatus()} disabled={!!workingKey} className="font-bold">
                       Atualizar status
                     </Button>
                     {isIntegrationConnected('whatsappOfficial') && (
@@ -768,141 +780,55 @@ const Integrations = () => {
                   {isIntegrationConnected('whatsappOfficial') && <TemplateCatalog compact />}
                 </div>
 
-                <div className="min-w-0 space-y-3">
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-xs font-black uppercase tracking-[0.25em] text-slate-400">Status</p>
-                    <p className={`mt-2 text-sm font-black ${isIntegrationConnected('whatsappOfficial') ? 'text-emerald-700' : 'text-slate-900'}`}>
-                      {isIntegrationConnected('whatsappOfficial') ? 'Conectado' : 'Pendente'}
-                    </p>
-                    <p className="mt-3 text-xs font-black uppercase tracking-[0.25em] text-slate-400">Phone Number ID</p>
-                    <p className="mt-2 break-all font-mono text-sm text-slate-900">{metaStatus?.phoneNumberId || '-'}</p>
-                    <p className="mt-3 text-xs font-black uppercase tracking-[0.25em] text-slate-400">Token</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-700">{metaStatus?.hasAccessToken ? 'Salvo' : 'Nao salvo'}</p>
-                    <p className="mt-3 text-xs font-black uppercase tracking-[0.25em] text-slate-400">Modo oficial</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-700">{metaStatus?.officialMode === 'coexistence' ? 'Coexistencia' : 'Cloud API'}</p>
-                  </div>
-
-                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
-                    <MessageCircle className="mb-2 h-5 w-5" />
-                    <p className="font-black">Mensagem recebida vira lead</p>
-                    <p className="mt-1 leading-relaxed">
-                      O webhook identifica a clinica pelo Phone Number ID ou pela URL unica, cria o lead e salva a conversa.
-                    </p>
-                  </div>
-                </div>
               </div>
             )}
 
             {selectedIntegration === 'whatsappCoexistence' && (
-              <div className="space-y-5">
-                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
-                  <div className="min-w-0 space-y-5">
-                    <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-5">
-                      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex items-start gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-600 shadow-sm">
-                            <Smartphone size={20} />
-                          </div>
-                          <div>
-                            <p className="font-black text-slate-950">Conectar o WhatsApp Business atual</p>
-                            <p className="mt-1 max-w-xl text-sm font-medium leading-relaxed text-slate-600">
-                              O número continua funcionando no aplicativo e também passa a atender pelo SellClin.
-                            </p>
-                          </div>
-                        </div>
-                        {!metaStatus?.connected && (
-                          <Button
-                            onClick={() => void connectMeta('coexistence')}
-                            disabled={workingKey === 'whatsappCoexistence' || !metaStatus?.coexistenceEnabled || !metaStatus?.coexistenceConfigured}
-                            className="shrink-0 bg-emerald-600 font-bold hover:bg-emerald-700"
-                          >
-                            {workingKey === 'whatsappCoexistence' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <ArrowRight size={16} className="mr-2" />}
-                            Conectar com a Meta
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    {(!metaStatus?.coexistenceEnabled || !metaStatus?.coexistenceConfigured) && (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-800">
-                        A coexistencia ainda nao esta habilitada no servidor. Confira WHATSAPP_COEXISTENCE_ENABLED e META_WHATSAPP_COEXISTENCE_CONFIG_ID.
-                      </div>
+              <div className="space-y-4">
+                {metaStatusError ? <div className="flex flex-wrap items-center gap-3">
+                  <p role="alert" className="text-sm text-slate-600">Não foi possível consultar a conexão.</p>
+                  <Button variant="outline" onClick={() => void refreshMetaStatus()}>Tentar novamente</Button>
+                </div> : !metaStatus ? <p role="status" className="text-sm text-slate-600">Consultando conexão…</p> : metaStatus.connected ? (
+                  <>
+                    {metaStatus.displayPhoneNumber && <p className="text-sm text-slate-700">{metaStatus.displayPhoneNumber}</p>}
+                    {needsMetaRepair && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      <p>Revise o recebimento para que as mensagens apareçam no SellClin.</p>
+                      <Button onClick={() => void repairMetaWebhook()} disabled={workingKey === 'meta-webhook-repair'}>
+                        {workingKey === 'meta-webhook-repair' ? 'Verificando…' : 'Verificar recebimento'}
+                      </Button>
+                    </div>}
+                    {metaStatus.officialMode === 'coexistence' && metaStatus.webhookConfigured && !needsMetaRepair && !metaStatus.lastPhoneEchoEvent && (
+                      <p className="text-sm text-slate-600">Envie uma mensagem pelo celular para confirmar a sincronização.</p>
                     )}
-
-                    <div className="grid gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 sm:grid-cols-3">
-                      {[
-                        ['01', 'Entrar com a Meta', 'Use o administrador da empresa.'],
-                        ['02', 'Escolher o número', 'Selecione o WhatsApp Business atual.'],
-                        ['03', 'Concluir', 'A conexão e o webhook são configurados.'],
-                      ].map(([number, title, description]) => (
-                        <div key={number} className="bg-white p-4">
-                          <span className="text-[10px] font-black tracking-[0.2em] text-emerald-600">{number}</span>
-                          <p className="mt-2 text-sm font-black text-slate-950">{title}</p>
-                          <p className="mt-1 text-xs font-medium leading-relaxed text-slate-500">{description}</p>
-                        </div>
-                      ))}
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" onClick={() => navigate('/conversas')}>Abrir conversas</Button>
+                      <Button variant="ghost" onClick={disconnectMeta} disabled={!!workingKey}>Desconectar</Button>
                     </div>
-
-                    {metaStatus?.connected && metaStatus.officialMode === 'coexistence' && <TemplateCatalog compact />}
-                  </div>
-
+                    <details className="rounded-lg border p-3 text-sm text-slate-600">
+                      <summary className="cursor-pointer font-medium">Diagnóstico para o suporte</summary>
+                      <div className="mt-3 space-y-2">
+                        {metaStatus.webhookDiagnostic && <p>{metaStatus.webhookDiagnostic}</p>}
+                        <p>ID do número na Meta {metaStatus.phoneNumberId || 'Indisponível'}</p>
+                        {metaStatus.lastPhoneEchoEvent?.createdAt &&
+                          <p>Último envio pelo celular em {new Date(metaStatus.lastPhoneEchoEvent.createdAt).toLocaleString('pt-BR')}.</p>}
+                        <Button variant="outline" size="sm" onClick={() => void refreshMetaStatus()} disabled={!!workingKey}>Atualizar status</Button>
+                        <Button variant="ghost" size="sm" onClick={() => setSelectedIntegration('whatsappOfficial')}>Configuração manual</Button>
+                      </div>
+                    </details>
+                  </>
+                ) : (
                   <div className="space-y-3">
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-[10px] font-black uppercase tracking-[0.22em] text-slate-400">Conexão</p>
-                      <div className="mt-3 flex items-center gap-2">
-                        <span className={`h-2.5 w-2.5 rounded-full ${metaStatus?.connected ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                        <p className="text-sm font-black text-slate-900">{metaStatus?.connected ? 'Ativa' : 'Pendente'}</p>
-                      </div>
-                      <div className="mt-4 border-t border-slate-200 pt-4">
-                        <p className="text-[10px] font-black uppercase tracking-[0.22em] text-slate-400">Número</p>
-                        <p className="mt-1 text-sm font-semibold text-slate-700">{metaStatus?.displayPhoneNumber || 'Não informado'}</p>
-                      </div>
-                    </div>
-                    <Button variant="outline" onClick={() => loadMetaStatus()} disabled={!!workingKey} className="w-full font-bold">
-                      <RefreshCcw size={16} className="mr-2" /> Atualizar status
-                    </Button>
-                    {metaStatus?.connected && (!metaStatus?.webhookConfigured || !metaStatus?.coexistenceWebhookFieldsRequested || !metaStatus?.phoneNumberWebhookOverrideConfigured || !metaStatus?.lastPhoneEchoEvent) && (
-                      <Button
-                        onClick={() => void repairMetaWebhook()}
-                        disabled={workingKey === 'meta-webhook-repair'}
-                        className="w-full bg-emerald-600 font-bold hover:bg-emerald-700"
-                      >
-                        {workingKey === 'meta-webhook-repair' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <RefreshCcw size={16} className="mr-2" />}
-                        Reparar recebimento
+                    {metaStatus.coexistenceEnabled && metaStatus.coexistenceConfigured ? (
+                      <Button onClick={() => void connectMeta('coexistence')} disabled={workingKey === 'whatsappCoexistence'}>
+                        {workingKey === 'whatsappCoexistence' ? 'Abrindo…' : 'Conectar WhatsApp'}
                       </Button>
-                    )}
-                    {metaStatus?.connected && (
-                      <div className={`rounded-lg border p-3 text-xs font-semibold ${metaStatus?.webhookConfigured ? 'border-emerald-100 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-                        {metaStatus?.webhookConfigured
-                          ? 'Mensagens recebidas estao vinculadas a esta clinica.'
-                          : (metaStatus?.webhookDiagnostic || 'A conexao esta ativa, mas o recebimento precisa ser configurado.')}
-                      </div>
-                    )}
-                    {metaStatus?.connected && metaStatus?.webhookConfigured && (
-                      <div className={`rounded-lg border p-3 text-xs font-semibold ${metaStatus?.lastPhoneEchoEvent ? 'border-emerald-100 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-                        {metaStatus.lastPhoneEchoEvent ? (
-                          `Ultimo envio pelo celular recebido em ${new Date(metaStatus.lastPhoneEchoEvent.createdAt || '').toLocaleString('pt-BR')}.`
-                        ) : metaStatus.coexistenceWebhookFieldsRequested && metaStatus.phoneNumberWebhookOverrideConfigured ? (
-                          <div className="space-y-1">
-                            <p className="font-black">Aguardando uma mensagem de teste do celular</p>
-                            <p className="leading-relaxed">Envie uma mensagem pelo WhatsApp Business. Quando ela chegar ao SellClin, este aviso confirmara a sincronizacao.</p>
-                          </div>
-                        ) : (
-                          <div className="space-y-1">
-                            <p className="font-black">Sincronizacao do celular pendente</p>
-                            <p className="leading-relaxed">Clique em Reparar recebimento para solicitar a sincronizacao das mensagens enviadas pelo WhatsApp Business.</p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {metaStatus?.connected && (
-                      <Button variant="outline" onClick={disconnectMeta} disabled={workingKey === 'meta-disconnect'} className="w-full font-bold text-red-600 hover:text-red-700">
-                        {workingKey === 'meta-disconnect' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Unplug size={16} className="mr-2" />}
-                        Desconectar
-                      </Button>
-                    )}
+                    ) : <p role="status" className="text-sm text-amber-800">A conexão está indisponível. Fale com o suporte do SellClin.</p>}
+                    <details className="rounded-lg border p-3 text-sm text-slate-600">
+                      <summary className="cursor-pointer font-medium">Opções para o suporte</summary>
+                      <Button className="mt-3" variant="outline" size="sm" onClick={() => setSelectedIntegration('whatsappOfficial')}>Configuração manual</Button>
+                    </details>
                   </div>
-                </div>
+                )}
               </div>
             )}
 
@@ -963,13 +889,13 @@ const Integrations = () => {
                         <div className="text-center">
                           <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
                           <p className="mt-3 font-black text-slate-950">WhatsApp conectado</p>
-                          <p className="mt-1 text-sm text-slate-500">{uazapiStatus.profileName || uazapiStatus.owner || 'Instancia ativa'}</p>
+                          <p className="mt-1 text-sm text-slate-500">{uazapiStatus.profileName || uazapiStatus.owner || 'Conexão ativa'}</p>
                         </div>
                       ) : (
                         <div className="text-center">
                           <QrCode className="mx-auto h-12 w-12 text-slate-300" />
                           <p className="mt-3 font-black text-slate-900">Pronto para gerar o QR Code</p>
-                          <p className="mt-1 max-w-sm text-sm text-slate-500">Clique no botao abaixo para criar a instancia e iniciar a conexao.</p>
+                          <p className="mt-1 max-w-sm text-sm text-slate-500">Gere o código para conectar pelo celular.</p>
                         </div>
                       )}
                     </div>
@@ -1022,21 +948,13 @@ const Integrations = () => {
                 </div>
 
                 <div className="min-w-0 space-y-3">
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-xs font-black uppercase tracking-[0.25em] text-slate-400">Status</p>
-                    <p className={`mt-2 text-sm font-black ${uazapiStatus?.connected ? 'text-emerald-700' : 'text-slate-900'}`}>
-                      {uazapiStatus?.connected ? 'Conectado' : uazapiStatus?.configured ? 'Aguardando conexao' : 'Nao configurado'}
-                    </p>
-                    <p className="mt-3 text-xs font-black uppercase tracking-[0.25em] text-slate-400">Instancia</p>
-                    <p className="mt-2 break-all font-mono text-xs text-slate-900">{uazapiStatus?.instanceName || '-'}</p>
-                    <p className="mt-3 text-xs font-black uppercase tracking-[0.25em] text-slate-400">Webhook</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-700">{uazapiStatus?.configured ? 'Configurado automaticamente' : 'Pendente'}</p>
-                  </div>
-
-                  <Button variant="outline" onClick={loadUazapiStatus} disabled={!!workingKey} className="w-full font-bold">
-                    <RefreshCcw size={16} className="mr-2" />
-                    Atualizar status
-                  </Button>
+                  <details className="rounded-lg border p-3 text-sm text-slate-600">
+                    <summary className="cursor-pointer font-medium">Diagnóstico para o suporte</summary>
+                    <p className="mt-3 break-all">Identificador da conexão {uazapiStatus?.instanceName || 'Indisponível'}</p>
+                    <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadUazapiStatus().catch(() => {
+                      toast({ title: 'Não foi possível atualizar a conexão', variant: 'destructive' });
+                    })} disabled={!!workingKey}>Atualizar status</Button>
+                  </details>
 
                   {uazapiStatus?.configured && (
                     <Button
@@ -1046,15 +964,10 @@ const Integrations = () => {
                       className="w-full font-bold text-red-600 hover:text-red-700"
                     >
                       {workingKey === 'uazapi-disconnect' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Unplug size={16} className="mr-2" />}
-                      Remover instancia
+                      Desconectar
                     </Button>
                   )}
 
-                  <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-900">
-                    <MessageCircle className="mb-2 h-5 w-5" />
-                    <p className="font-black">Mensagem recebida vira lead</p>
-                    <p className="mt-1 leading-relaxed">Numeros novos entram no funil e a conversa fica salva sem duplicar mensagens.</p>
-                  </div>
                 </div>
               </div>
             )}

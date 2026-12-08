@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { billingApi, type BillingCycle, type BillingStatus, type BillingUsage } from '@/lib/api'
+import { billingApi, type BillingCycle, type BillingStatus } from '@/lib/api'
 import { useToast } from '@/hooks/use-toast'
 
 const planNames: Record<string, string> = { start: 'Start', pro: 'Pro', enterprise: 'Enterprise' }
@@ -18,7 +18,6 @@ const dateLabel = (date: string) => new Date(date).toLocaleDateString('pt-BR', {
 export function BillingSettingsView({ clinicName, refreshPermissions }: { clinicName?: string; refreshPermissions: () => Promise<void> }) {
   const { toast } = useToast()
   const [status, setStatus] = useState<BillingStatus | null>(null)
-  const [usage, setUsage] = useState<BillingUsage | null>(null)
   const [loading, setLoading] = useState(true)
   const [working, setWorking] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -29,10 +28,6 @@ export function BillingSettingsView({ clinicName, refreshPermissions }: { clinic
       const response = await billingApi.getStatus()
       if (!response.success || !response.data) throw new Error(response.error?.message)
       setStatus(response.data)
-      if (response.data.canManageBilling) {
-        const details = await billingApi.getUsage().catch(() => null)
-        setUsage(details?.success ? details.data : null)
-      }
     } catch {
       setStatus(null)
     } finally {
@@ -129,16 +124,6 @@ export function BillingSettingsView({ clinicName, refreshPermissions }: { clinic
               {cancelLabel}
             </Button>}
           </div>}
-          {status.canManageBilling && (usage || status.modules.length > 0) && <details className="rounded-xl border p-3">
-            <summary className="cursor-pointer text-sm font-medium">Ver limites e recursos</summary>
-            {usage && <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-              <div><dt className="text-muted-foreground">Usuários na clínica</dt><dd>{usage.users.used} / {usage.users.limit ?? 'ilimitado'}</dd></div>
-              <div><dt className="text-muted-foreground">Clínicas</dt><dd>{usage.clinics.used} / {usage.clinics.limit ?? 'ilimitado'}</dd></div>
-            </dl>}
-            {!!status.modules.length && <ul className="mt-3 flex flex-wrap gap-2">{status.modules.map(module =>
-              <li key={module.code} className="rounded-full bg-muted px-3 py-1 text-xs">{module.name}</li>
-            )}</ul>}
-          </details>}
         </>}
     </CardContent>
     <Dialog open={confirmOpen} onOpenChange={open => { if (!working) setConfirmOpen(open) }}>

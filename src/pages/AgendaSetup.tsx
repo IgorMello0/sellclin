@@ -63,7 +63,7 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
 
   return <div className="space-y-6">
     <fieldset className="space-y-3" disabled={disabled}>
-      <legend className="mb-2 font-semibold">Disponibilidade dos serviços</legend>
+      <legend className="mb-2 font-semibold">Quem atende cada serviço</legend>
       {!services.length && <p className="text-sm text-muted-foreground">Nenhum serviço ativo. Cadastre os serviços nas configurações da clínica.</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {services.map(service => {
@@ -88,7 +88,7 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
             {issue && <p className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-300"><AlertCircle className="mt-0.5 size-4 shrink-0" />{issue}</p>}
             {rule.eligibility && <p className="text-sm text-muted-foreground">A partir de {rule.eligibility.minimumAge} anos{rule.eligibility.guardianForMinors ? ' · Menores precisam de acompanhante' : ''}</p>}
             <details>
-              <summary className="cursor-pointer py-2 text-sm font-medium">Vincular profissionais</summary>
+              <summary className="cursor-pointer py-2 text-sm font-medium">Escolher profissionais</summary>
               {specialists.map(item => <label key={item.id} className="flex min-h-10 items-center gap-3 text-sm">
                 <input type="checkbox" className="size-4 accent-primary" checked={rule.specialistIds.includes(item.id)}
                   onChange={e => setService({ ...rule, specialistIds: e.target.checked ? [...rule.specialistIds, item.id] : rule.specialistIds.filter(id => id !== item.id) })} />
@@ -101,7 +101,7 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
       </div>
     </fieldset>
     <fieldset className="space-y-3" disabled={disabled}>
-      <legend className="mb-2 font-semibold">Escala semanal</legend>
+      <legend className="mb-2 font-semibold">Horários da semana</legend>
       {specialist ? <>
         <label className="grid gap-2 text-sm">Profissional
           <select className="min-h-11 rounded-md border bg-background px-3" value={specialist.id} onChange={e => setProfessional(Number(e.target.value))}>

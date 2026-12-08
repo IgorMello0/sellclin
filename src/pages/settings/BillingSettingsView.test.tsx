@@ -7,13 +7,12 @@ const api = vi.hoisted(() => ({ getStatus: vi.fn(), getUsage: vi.fn(), cancelSub
 vi.mock('@/lib/api', () => ({ billingApi: api }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }))
 
-const enterprise = { planCode: 'enterprise', billingCycle: 'monthly', status: 'active', modules: [],
+const enterprise = { planCode: 'enterprise', billingCycle: 'monthly', status: 'active', modules: [{ code: 'agenda', name: 'Agendamentos' }],
   canManageBilling: true, accessSource: 'abacatepay', abacateSubscriptionId: 'test-subscription' }
 
 beforeEach(() => {
   vi.resetAllMocks()
   api.getStatus.mockResolvedValue({ success: true, data: enterprise })
-  api.getUsage.mockResolvedValue({ success: false })
 })
 afterEach(cleanup)
 
@@ -27,6 +26,9 @@ it('uses the actual plan and asks for confirmation before canceling', async () =
   const refresh = renderBilling()
   await screen.findByRole('heading', { name: 'SellClin Enterprise' })
   expect(screen.queryByText('SellClin Pro')).toBeNull()
+  expect(screen.queryByText('Ver limites e recursos')).toBeNull()
+  expect(screen.queryByText('Agendamentos')).toBeNull()
+  expect(api.getUsage).not.toHaveBeenCalled()
   api.cancelSubscription.mockResolvedValue({ success: true })
   api.getStatus.mockResolvedValue({ success: true, data: { ...enterprise, status: 'canceled' } })
   fireEvent.click(screen.getByRole('button', { name: 'Cancelar assinatura' }))

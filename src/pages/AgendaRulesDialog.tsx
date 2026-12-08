@@ -78,7 +78,11 @@ export default function AgendaRulesDialog({ businessHours }: { businessHours: { 
       {setup && <>
         {advancedRules === null ? <>
           <AgendaSetup setup={setup} businessHours={businessHours} disabled={busy} changeRules={editRules} />
-          <Button variant="ghost" disabled={busy} onClick={() => setAdvancedRules(JSON.stringify(setup.rules, null, 2))}>Editor avançado</Button>
+          <details className="rounded-lg border p-3">
+            <summary className="cursor-pointer text-sm font-medium">Opções para o suporte</summary>
+            <Button className="mt-2" variant="outline" size="sm" disabled={busy}
+              onClick={() => setAdvancedRules(JSON.stringify(setup.rules, null, 2))}>Abrir editor técnico</Button>
+          </details>
         </> : <div className="space-y-3">
           <label className="grid gap-2 text-sm">Regras da agenda em JSON
             <textarea className="min-h-64 rounded-md border bg-background p-3 font-mono" value={advancedRules} spellCheck={false} onChange={e => setAdvancedRules(e.target.value)} />

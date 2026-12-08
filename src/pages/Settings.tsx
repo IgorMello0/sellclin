@@ -630,7 +630,7 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
 
             {isOwner && clinicas.length > 0 && (
               <div className="space-y-2 sm:col-span-2 mt-2">
-                <Label className="mb-2 block">Acesso às Clínicas (Multi-Tenancy)</Label>
+                <Label className="mb-2 block">Em quais clínicas essa pessoa trabalha?</Label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border rounded-lg p-4 bg-background/50">
                   {clinicas.map(c => (
                     <div key={c.id} className="flex items-center space-x-2">
@@ -777,7 +777,7 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
 
                     {clinicas.length > 0 && (
                       <div className="space-y-2 sm:col-span-2 mt-4">
-                        <Label className="text-[11px] uppercase text-muted-foreground font-bold mb-2 block">Acesso às Clínicas (Multi-Tenancy)</Label>
+                        <Label className="mb-2 block">Em quais clínicas essa pessoa trabalha?</Label>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border rounded-lg p-4 bg-muted/20">
                           {clinicas.map(c => (
                             <div key={c.id} className="flex items-center space-x-2">
@@ -1713,16 +1713,14 @@ const ClinicasView = () => {
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
-      <div className="flex justify-between items-center bg-background border p-4 rounded-xl shadow-sm">
-        <div>
-          <h3 className="text-lg font-bold">Minhas Clínicas</h3>
-          <p className="text-sm text-muted-foreground">Gerencie as filiais da sua rede (Multi-Tenancy)</p>
-          {billingUsage && (
-            <p className="text-xs text-muted-foreground mt-1">
-              {billingUsage.clinics.used} / {billingUsage.clinics.limit ?? 'ilimitado'} clínicas no plano
-            </p>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {billingUsage && (
+          <p className="mr-auto text-sm text-muted-foreground">
+            {billingUsage.clinics.limit === null
+              ? `${billingUsage.clinics.used} ${billingUsage.clinics.used === 1 ? 'clínica cadastrada' : 'clínicas cadastradas'} · Sem limite de clínicas`
+              : `${billingUsage.clinics.used} de ${billingUsage.clinics.limit} ${billingUsage.clinics.limit === 1 ? 'clínica inclusa' : 'clínicas inclusas'} no plano`}
+          </p>
+        )}
         {billingUsage && !billingUsage.clinics.canCreate ? (
           <Button onClick={handleBuyClinicExtra} disabled={buyingClinicExtra}>
             <Plus className="w-4 h-4 mr-2" /> {buyingClinicExtra ? 'Abrindo...' : 'Comprar clínica extra'}
@@ -1825,17 +1823,9 @@ const ClinicasView = () => {
                 </CardContent>
               ) : (
                 <CardContent>
-                  <div className="text-xs text-muted-foreground mb-4">
-                    ID da Clínica: {c.id}
-                  </div>
-                  <div className="flex justify-between items-center mt-4">
-                    <Button variant="outline" size="sm" onClick={() => startEditing(c)} className="h-7 text-xs px-3">
-                      <SettingsIcon className="w-3.5 h-3.5 mr-1.5" /> Editar
-                    </Button>
-                    <span className="text-[10px] text-muted-foreground">
-                      Troque de clínica pelo Dashboard
-                    </span>
-                  </div>
+                  <Button variant="outline" size="sm" onClick={() => startEditing(c)} className="h-7 text-xs px-3">
+                    <SettingsIcon className="w-3.5 h-3.5 mr-1.5" /> Editar
+                  </Button>
                 </CardContent>
               )}
             </Card>
@@ -1948,7 +1938,7 @@ const Settings = () => {
         { key: 'team', name: 'Equipe', description: 'Usuarios e convites', icon: 'group', ownerOnly: true },
         { key: 'specialists', name: 'Especialistas', description: 'Gerenciar prestadores', icon: 'medical_information', ownerOnly: true },
         { key: 'roles', name: 'Cargos', description: 'Funcoes e permissoes', icon: 'badge', ownerOnly: true },
-        { key: 'clinics', name: 'Minhas clinicas', description: 'Filiais e multi-clinica', icon: 'apartment', ownerOnly: true },
+        { key: 'clinics', name: 'Minhas clínicas', description: 'Gerencie suas unidades', icon: 'apartment', ownerOnly: true },
       ],
     },
     {

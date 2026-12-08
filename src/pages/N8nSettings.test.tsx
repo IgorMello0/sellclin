@@ -126,7 +126,7 @@ it('links a named specialist and saves a weekly schedule and holiday from the ag
   api.saveBookingRules.mockImplementation(async rules => ok(rules))
   render(<AgendaRulesDialog businessHours={{ openHour: '08:00', closeHour: '18:30' }} />)
   await openSection(/Horários e disponibilidade/)
-  fireEvent.click(await screen.findByText('Vincular profissionais'))
+  fireEvent.click(await screen.findByText('Escolher profissionais'))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Dra. Ana' }))
   expect(screen.getByText('Cadastre horários que comportem a duração do serviço')).toBeTruthy()
   await openSection(/Adicionar horário de Segunda/)
