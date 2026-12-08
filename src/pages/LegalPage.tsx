@@ -128,8 +128,8 @@ const pages: Record<LegalPageKind, {
       {
         title: '7. Google Calendar',
         body: [
-          'Ao conectar o Google Calendar, o SellClin usa o e-mail da conta para identificar a conexão e guarda as credenciais de acesso de forma criptografada. A integração consulta os títulos e horários dos eventos para que o titular da clínica possa escolher quais importar.',
-          'Quando o titular importa um evento, o SellClin guarda o título, os horários e os identificadores necessários para evitar duplicatas. A consulta fica disponível na Agenda conforme as permissões da equipe.',
+          'Ao conectar o Google Calendar, o SellClin usa o e-mail da conta para identificar a conexão e guarda as credenciais de acesso de forma criptografada.',
+          'Quando o titular solicita a importação, o SellClin consulta os eventos com horário de hoje em diante. Para cada consulta importada, guarda o título, os horários e os identificadores usados para evitar duplicatas. As consultas ficam disponíveis na Agenda conforme as permissões da equipe.',
           'Ao enviar agendamentos ao Google Calendar, o SellClin envia o nome do paciente, o serviço, o profissional, os horários e as observações do agendamento, quando preenchidos.',
           'Ao desconectar a conta, o SellClin remove as credenciais armazenadas para aquela conexão. As consultas já importadas continuam na Agenda da clínica e podem ser excluídas por usuários autorizados.',
         ],

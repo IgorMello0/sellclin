@@ -9,6 +9,7 @@ import {
   resyncCompanyAppointments,
 } from '../services/google-calendar.js'
 import { GoogleCalendarImportError, importGoogleCalendarAppointments, previewGoogleCalendarImport } from '../services/google-calendar-import.js'
+import { loadBookingRules, startOfClinicDay } from '../services/clinic-booking-rules.js'
 
 export const router = Router()
 
@@ -29,11 +30,13 @@ router.get('/status', auth(), requireModule('agendamentos'), async (req, res) =>
       },
     })
 
+    const rules = await loadBookingRules(prisma, companyId)
     const pendingCount = await prisma.appointment.count({
       where: {
         companyId,
         googleImportSource: null,
         status: { not: 'cancelado' },
+        startTime: { gte: startOfClinicDay(rules?.timezone) },
         googleSyncStatus: { in: ['pending', 'error', 'not_synced'] },
       },
     })
@@ -123,11 +126,11 @@ router.post('/resync', auth(), requireModule('agendamentos'), requireCompanyOwne
   }
 })
 
-const importSelection = z.object({
+const importSelection = z.union([z.object({ all: z.literal(true) }).strict(), z.object({
   source: z.string().regex(/^[a-f0-9]{64}$/),
   eventIds: z.array(z.string().min(1).max(1024)).min(1).max(25),
   specialistId: z.number().int().positive().max(2147483647).nullable(),
-}).strict()
+}).strict()])
 
 function sendImportError(res: import('express').Response, error: unknown) {
   if (error instanceof GoogleCalendarImportError) {
@@ -149,8 +152,11 @@ router.post('/import', auth(), requireModule('agendamentos'), requireCompanyOwne
   const parsed = importSelection.safeParse(req.body)
   if (!parsed.success) return res.status(400).json(createErrorResponse('Selecione até 25 eventos e confira o responsável pela agenda.', 400))
   try {
-    const { source, eventIds, specialistId } = parsed.data
-    const results = await importGoogleCalendarAppointments(req.user!.companyId!, source, eventIds, specialistId)
+    const companyId = req.user!.companyId!
+    const selection = parsed.data
+    const results = 'source' in selection
+      ? await importGoogleCalendarAppointments(companyId, selection.source, selection.eventIds, selection.specialistId)
+      : await importGoogleCalendarAppointments(companyId)
     res.json(createSuccessResponse({ results }))
   } catch (error) {
     sendImportError(res, error)

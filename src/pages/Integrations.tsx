@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowDownToLine,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -28,7 +29,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TemplateCatalog } from '@/components/whatsapp/TemplateCatalog';
-import { GoogleCalendarImport } from '@/components/GoogleCalendarImport';
 
 type IntegrationKey = 'whatsappOfficial' | 'whatsappCoexistence' | 'whatsappUazapi' | 'instagram' | 'messenger' | 'googleCalendar';
 
@@ -191,7 +191,7 @@ const Integrations = () => {
   const canManageIntegrations = professional?.role === 'admin' || professional?.role === 'profissional';
   const canUseWhatsApp = hasModuleAccess('conversas');
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationKey | null>(null);
-  const [workingKey, setWorkingKey] = useState<IntegrationKey | 'meta-webhook-repair' | 'meta-save' | 'meta-disconnect' | 'uazapi-qr' | 'uazapi-pair' | 'uazapi-disconnect' | 'google-resync' | 'google-disconnect' | null>(null);
+  const [workingKey, setWorkingKey] = useState<IntegrationKey | 'meta-webhook-repair' | 'meta-save' | 'meta-disconnect' | 'uazapi-qr' | 'uazapi-pair' | 'uazapi-disconnect' | 'google-resync' | 'google-import' | 'google-disconnect' | null>(null);
   const [metaStatus, setMetaStatus] = useState<MetaStatus | null>(null);
   const [metaStatusError, setMetaStatusError] = useState(false);
   const [metaForm, setMetaForm] = useState<MetaForm>(emptyMetaForm);
@@ -480,6 +480,32 @@ const Integrations = () => {
     } catch (error: any) {
       toast({ title: 'Erro ao sincronizar agenda', description: error.message, variant: 'destructive' });
       await loadGoogleCalendarStatus().catch(() => undefined);
+    } finally {
+      setWorkingKey(null);
+    }
+  };
+
+  const importGoogleCalendar = async () => {
+    setWorkingKey('google-import');
+    try {
+      const response = await googleCalendarApi.importAppointments();
+      if (!response.success || !response.data) throw new Error(response.error?.message || 'Não foi possível importar as consultas.');
+      const results = response.data.results;
+      const imported = results.filter(row => row.status === 'imported').length;
+      const duplicates = results.filter(row => row.status === 'duplicate').length;
+      const failed = results.filter(row => row.status === 'failed' || row.status === 'unavailable');
+      const summary = [
+        imported === 1 ? '1 consulta importada.' : `${imported} consultas importadas.`,
+        duplicates ? `${duplicates} já constavam na Agenda.` : '',
+        failed.length ? `${failed.length} com falha. ${failed[0].message || ''}` : '',
+      ].filter(Boolean).join(' ');
+      toast({
+        title: 'Importação do Google',
+        description: results.length ? summary : 'Nenhum evento com horário a partir de hoje para importar.',
+        variant: failed.length && !imported ? 'destructive' : 'default',
+      });
+    } catch (error) {
+      toast({ title: 'Erro ao importar do Google', description: error instanceof Error ? error.message : 'Tente novamente.', variant: 'destructive' });
     } finally {
       setWorkingKey(null);
     }
@@ -1004,7 +1030,7 @@ const Integrations = () => {
                         </>
                       )}
                       <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                        O Google autoriza o SellClin a consultar eventos para importação e enviar os agendamentos da clínica.{' '}
+                        A importação traz os eventos com horário para a agenda do titular. O envio e a importação consideram os agendamentos de hoje em diante.{' '}
                         <Link to="/politica-de-privacidade" className="font-medium underline">Política de Privacidade</Link>
                       </p>
                     </div>
@@ -1025,7 +1051,7 @@ const Integrations = () => {
                     <RefreshCcw size={16} className="mr-2" /> Atualizar status
                   </Button>
 
-                  {googleCalendarStatus?.status === 'connected' && (
+                  {googleCalendarStatus?.connected && (
                     <Button onClick={resyncGoogleCalendar} disabled={!!workingKey} className="w-full bg-slate-950 font-bold hover:bg-slate-800">
                       {workingKey === 'google-resync' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <RefreshCcw size={16} className="mr-2" />}
                       Enviar ao Google
@@ -1033,7 +1059,10 @@ const Integrations = () => {
                   )}
 
                   {googleCalendarStatus?.connected && professional?.role === 'profissional' && (
-                    <GoogleCalendarImport key={professional.companyId} disabled={!!workingKey} />
+                    <Button onClick={importGoogleCalendar} disabled={!!workingKey} className="w-full font-bold">
+                      {workingKey === 'google-import' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <ArrowDownToLine size={16} className="mr-2" />}
+                      {workingKey === 'google-import' ? 'Importando…' : 'Importar do Google'}
+                    </Button>
                   )}
 
                   {googleCalendarStatus?.connected && (

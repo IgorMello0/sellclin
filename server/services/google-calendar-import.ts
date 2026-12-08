@@ -4,6 +4,7 @@ import { AppointmentConflict, AppointmentScheduleConflict, createAppointmentSafe
 import { botSpecialists } from './bot-agenda.js'
 import { googleCalendarRequest, getConnection } from './google-calendar.js'
 import { getCompanyOwnerProfessionalId } from './tenant.js'
+import { loadBookingRules, startOfClinicDay } from './clinic-booking-rules.js'
 
 type GoogleEvent = {
   id?: string
@@ -20,7 +21,7 @@ export class GoogleCalendarImportError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
 }
 
-async function loadImportEvents(companyId: number, expectedSource?: string, selectedIds?: Set<string>) {
+async function loadImportEvents(companyId: number, expectedSource?: string, selectedIds?: Set<string>, all = false) {
   const connection = await getConnection(companyId)
   if (!connection?.refreshToken) throw new GoogleCalendarImportError('Conecte o Google Calendar da clínica.', 409)
   const email = connection.googleEmail?.trim().toLowerCase()
@@ -32,19 +33,22 @@ async function loadImportEvents(companyId: number, expectedSource?: string, sele
   }
 
   const now = Date.now()
-  const end = now + 30 * 24 * 60 * 60 * 1000
+  const rules = all ? await loadBookingRules(prisma, companyId) : null
+  const beginning = all ? +startOfClinicDay(rules?.timezone, new Date(now)) : now
+  const end = all ? Infinity : now + 30 * 24 * 60 * 60 * 1000
   const query = new URLSearchParams({
-    timeMin: new Date(now).toISOString(),
-    timeMax: new Date(end).toISOString(),
+    timeMin: new Date(beginning).toISOString(),
     singleEvents: 'true',
     eventTypes: 'default',
     orderBy: 'startTime',
     maxResults: '250',
     fields: 'items(id,summary,status,start(dateTime),end(dateTime),extendedProperties/private),nextPageToken',
   })
+  if (!all) query.set('timeMax', new Date(end).toISOString())
   const events = new Map<string, { id: string; title: string; startTime: Date; endTime: Date }>()
+  const pageTokens = new Set<string>()
   for (let page = 0; ; page += 1) {
-    if (page === 10) throw new GoogleCalendarImportError('A agenda do Google tem eventos demais para listar neste período.', 422)
+    if (page === 40) throw new GoogleCalendarImportError('O Google retornou eventos demais para importar de uma vez.', 422)
     const result = await googleCalendarRequest(connection, `/calendars/${encodeURIComponent(calendarId)}/events?${query}`) as {
       items?: GoogleEvent[]; nextPageToken?: string
     } | null
@@ -54,10 +58,12 @@ async function loadImportEvents(companyId: number, expectedSource?: string, sele
       if (extendedProperties?.private?.salesclinAppointmentId || extendedProperties?.private?.salesclinCompanyId) continue
       const startTime = new Date(event.start?.dateTime ?? '')
       const endTime = new Date(event.end?.dateTime ?? '')
-      if (!(+startTime >= now && +startTime < end && +endTime > +startTime)) continue
+      if (!(+startTime >= beginning && +startTime < end && +endTime > +startTime)) continue
       events.set(id, { id, title: event.summary?.trim().slice(0, 200) || 'Consulta do Google Calendar', startTime, endTime })
     }
     if (!result?.nextPageToken || (selectedIds && events.size === selectedIds.size)) break
+    if (pageTokens.has(result.nextPageToken)) throw new GoogleCalendarImportError('O Google repetiu uma página de eventos. Tente novamente.', 502)
+    pageTokens.add(result.nextPageToken)
     query.set('pageToken', result.nextPageToken)
   }
 
@@ -82,7 +88,9 @@ export async function previewGoogleCalendarImport(companyId: number) {
   }
 }
 
-export async function importGoogleCalendarAppointments(companyId: number, source: string, eventIds: string[], specialistId: number | null) {
+export async function importGoogleCalendarAppointments(
+  companyId: number, source?: string, eventIds?: string[], specialistId: number | null = null,
+) {
   const professionalId = await getCompanyOwnerProfessionalId(companyId)
   if (specialistId !== null) {
     const specialists: { id: number }[] = await botSpecialists(companyId)
@@ -90,10 +98,10 @@ export async function importGoogleCalendarAppointments(companyId: number, source
       throw new GoogleCalendarImportError('Especialista indisponível nesta clínica.', 400)
     }
   }
-  const selected = new Set(eventIds)
-  const current = await loadImportEvents(companyId, source, selected)
+  const selected = eventIds ? new Set(eventIds) : undefined
+  const current = await loadImportEvents(companyId, source, selected, !selected)
   const results: ImportOutcome[] = []
-  for (const id of selected) {
+  for (const id of selected ?? current.events.keys()) {
     const event = current.events.get(id)
     if (current.existing.has(id)) {
       results.push({ id, status: 'duplicate' })
@@ -111,7 +119,7 @@ export async function importGoogleCalendarAppointments(companyId: number, source
           googleEventId: id, googleCalendarId: current.calendarId, googleSyncStatus: 'synced',
           googleImportSource: current.source, googleImportedTitle: event.title,
         },
-      })
+      }, prisma, { override: false, toOwnerFromCalendar: !selected })
       results.push({ id, status: 'imported' })
     } catch (error) {
       const duplicate = await prisma.appointment.findFirst({

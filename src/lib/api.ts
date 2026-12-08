@@ -939,12 +939,6 @@ export const empresasApi = {
   restartWhatsapp: async () => apiRequest<any>('/empresas/my-company/whatsapp/restart', { method: 'POST' }),
 }
 
-export type GoogleCalendarImportPreview = {
-  source: string
-  events: { id: string; title: string; startTime: string; endTime: string }[]
-  specialists: { id: number; name: string }[]
-}
-
 export type GoogleCalendarImportResult = {
   id: string
   status: 'imported' | 'duplicate' | 'unavailable' | 'failed'
@@ -956,11 +950,10 @@ export const googleCalendarApi = {
   connect: async () => apiRequest<{ url: string }>('/google-calendar/connect'),
   disconnect: async () => apiRequest<any>('/google-calendar/disconnect', { method: 'POST' }),
   resync: async () => apiRequest<any>('/google-calendar/resync', { method: 'POST' }),
-  previewImport: async () => apiRequest<GoogleCalendarImportPreview>('/google-calendar/import'),
-  importAppointments: async (selection: { source: string; eventIds: string[]; specialistId: number | null }) =>
+  importAppointments: async () =>
     apiRequest<{ results: GoogleCalendarImportResult[] }>('/google-calendar/import', {
       method: 'POST',
-      body: JSON.stringify(selection),
+      body: JSON.stringify({ all: true }),
     }),
 }
 

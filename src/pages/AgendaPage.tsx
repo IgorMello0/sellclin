@@ -26,7 +26,7 @@ const AgendaPage = () => {
   ];
 
   const faqs = [
-    { q: "A agenda se integra com Google Calendar?", a: "Sim. Conecte sua conta em Integrações para enviar agendamentos ao Google Calendar e escolher quais eventos trazer como consultas no SellClin." },
+    { q: "A agenda se integra com Google Calendar?", a: "Sim. Conecte sua conta em Integrações para enviar agendamentos e importar consultas do Google Calendar a partir de hoje." },
     { q: "Posso filtrar a agenda por profissional?", a: "Sim! A agenda tem um filtro rápido por profissional, perfeito para clínicas com múltiplos doutores ou especialidades." },
     { q: "O sistema avisa quando um paciente não confirmou?", a: "Isso é gerenciado pelo status do Card. A recepção pode visualizar todos os pacientes com status 'Agendado' que ainda não foram atualizados para 'Confirmado', facilitando o acompanhamento." },
   ];

@@ -5,8 +5,9 @@ vi.mock('../prisma.js', () => ({ prisma: state.db }))
 vi.mock('./integration-http.js', () => ({ integrationHttpClient: { fetch: state.fetch } }))
 import { companyProfileSelect, getCompanyProfile } from './company-profile'
 import { encryptCredential, readCredentialData, credentialFields } from './integration-encryption'
-import { syncAppointmentToGoogle, deleteAppointmentFromGoogle } from './google-calendar'
+import { syncAppointmentToGoogle, deleteAppointmentFromGoogle, resyncCompanyAppointments } from './google-calendar'
 import { previewGoogleCalendarImport, importGoogleCalendarAppointments } from './google-calendar-import'
+import { startOfClinicDay } from './clinic-booking-rules'
 
 beforeEach(() => {
   state.fetch.mockReset()
@@ -115,4 +116,71 @@ it('rejects a booking collision and preserves Google events when an imported cop
   await expect(syncAppointmentToGoogle(20)).resolves.toBeNull()
   await expect(deleteAppointmentFromGoogle(20)).resolves.toBeNull()
   expect(state.fetch).not.toHaveBeenCalled()
+})
+
+it('imports pages from clinic midnight onward without the old 30-day limit', async () => {
+  setupGoogleImport()
+  const today = startOfClinicDay()
+  const event = (id: string, start: number) => ({
+    id, summary: id, start: { dateTime: new Date(start).toISOString() },
+    end: { dateTime: new Date(start + 1_800_000).toISOString() },
+  })
+  state.fetch.mockResolvedValueOnce({
+    ok: true, json: async () => ({
+      nextPageToken: 'next',
+      items: [event('yesterday', +today - 600_000), event('today', +today), event('existing', +today)],
+    }),
+  }).mockResolvedValueOnce({
+    ok: true, json: async () => ({ items: [event('later', +today + 45 * 86_400_000)] }),
+  })
+  await expect(importGoogleCalendarAppointments(4)).resolves.toEqual([
+    { id: 'today', status: 'imported' }, { id: 'existing', status: 'duplicate' }, { id: 'later', status: 'imported' },
+  ])
+  const params = new URL(state.fetch.mock.calls[0][0]).searchParams
+  expect(params.get('timeMin')).toBe(today.toISOString())
+  expect(params.has('timeMax')).toBe(false)
+  expect(state.db.appointment.create).toHaveBeenCalledTimes(2)
+})
+
+it('excludes prior dates from export and reuses a previously exported Google event', async () => {
+  setupGoogleImport()
+  const today = startOfClinicDay()
+  const appointment = { id: 20, companyId: 4, status: 'agendado', googleEventId: null, startTime: today, endTime: new Date(+today + 3_600_000) }
+  state.db.appointment.findUnique.mockResolvedValueOnce({ ...appointment, startTime: new Date(+today - 1) })
+  await expect(syncAppointmentToGoogle(20, today)).resolves.toBeNull()
+  expect(state.fetch).not.toHaveBeenCalled()
+
+  const existing = {
+    id: 'original',
+    extendedProperties: { private: { salesclinCompanyId: '4', salesclinAppointmentId: '20' } },
+  }
+  state.db.appointment.findMany.mockResolvedValue([{ id: 20 }])
+  state.db.appointment.findUnique.mockResolvedValue(appointment)
+  state.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ items: [existing] }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => existing })
+  await expect(resyncCompanyAppointments(4)).resolves.toEqual({ total: 1, synced: 1, failed: 0 })
+  expect(state.db.appointment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ companyId: 4, startTime: { gte: today } }),
+  }))
+  expect(state.fetch.mock.calls.map(([, init]) => init.method || 'GET')).toEqual(['GET', 'PATCH'])
+  expect(state.fetch.mock.calls[1][0]).toContain('/events/original')
+})
+
+it('updates the same Google event if an earlier insert succeeded before the link was saved', async () => {
+  setupGoogleImport()
+  const today = startOfClinicDay()
+  state.db.appointment.findUnique.mockResolvedValue({
+    id: 20, companyId: 4, status: 'agendado', googleEventId: null, startTime: today, endTime: new Date(+today + 3_600_000),
+  })
+  state.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ items: [] }) })
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({}) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({
+      extendedProperties: { private: { salesclinCompanyId: '4', salesclinAppointmentId: '20' } },
+    }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({}) })
+  await expect(syncAppointmentToGoogle(20, today)).resolves.toBeTruthy()
+  const id = JSON.parse(state.fetch.mock.calls[1][1].body).id
+  expect(id).toMatch(/^[a-f0-9]{64}$/)
+  expect(state.fetch.mock.calls[3][0]).toContain(`/events/${id}`)
+  expect(state.fetch.mock.calls.map(([, init]) => init.method || 'GET')).toEqual(['GET', 'POST', 'GET', 'PATCH'])
 })

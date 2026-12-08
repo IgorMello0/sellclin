@@ -1,5 +1,5 @@
 import { prisma } from '../prisma.js'
-import { bookingRuleConflicts, loadBookingRules, withinWindow } from './clinic-booking-rules.js'
+import { bookingRuleConflicts, loadBookingRules, startOfClinicDay, withinWindow } from './clinic-booking-rules.js'
 import { formatInTimeZone } from 'date-fns-tz'
 
 export class AppointmentConflict extends Error {
@@ -13,13 +13,17 @@ export class AppointmentScheduleConflict extends Error {
   }
 }
 export class InvalidAppointmentRange extends Error {}
-type ManualBooking = { override: boolean; ownerId?: number; tags?: string[] }
+type ManualBooking = { override: boolean; ownerId?: number; tags?: string[]; toOwnerFromCalendar?: boolean }
 async function checkManualBooking(tx: any, item: any, options?: ManualBooking) {
   const rules = await loadBookingRules(tx, item.companyId)
   if (!rules || item.status === 'cancelado') return false
-  if (+item.startTime < Date.now()) throw new InvalidAppointmentRange('Escolha um horário futuro.')
+  const earliest = options?.toOwnerFromCalendar ? +startOfClinicDay(rules.timezone) : Date.now()
+  if (+item.startTime < earliest) throw new InvalidAppointmentRange(
+    options?.toOwnerFromCalendar ? 'Escolha um horário a partir de hoje.' : 'Escolha um horário futuro.',
+  )
   const company = await tx.empresa.findUnique({ where: { id: item.companyId }, select: { ownerId: true, openHour: true, closeHour: true } })
-  const issues = bookingRuleConflicts(rules, item)
+  const ownerCalendar = options?.toOwnerFromCalendar && !item.especialistaId && company?.ownerId === item.professionalId
+  const issues = bookingRuleConflicts(rules, item).filter(code => !ownerCalendar || code !== 'specialist_schedule')
   const day = formatInTimeZone(item.startTime, rules.timezone, 'yyyy-MM-dd')
   if (!company || !withinWindow(+item.startTime, +item.endTime, day, rules.timezone, { start: company.openHour, end: company.closeHour })) issues.push('clinic_hours')
   if (!issues.length) return false

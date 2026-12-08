@@ -56,6 +56,10 @@ export async function loadBookingRules(db: any, companyId: number): Promise<Clin
   return stored ? clinicBookingRulesSchema.parse(stored.rules) : null
 }
 
+export function startOfClinicDay(timezone = 'America/Sao_Paulo', now = new Date()) {
+  return fromZonedTime(`${formatInTimeZone(now, timezone, 'yyyy-MM-dd')}T00:00:00`, timezone)
+}
+
 export async function bookingRuleReferencesValid(db: any, companyId: number, rules: ClinicBookingRules) {
   const services = [...new Set([...rules.services.map(s => s.serviceId), ...rules.blocks.flatMap(b => b.serviceId ? [b.serviceId] : [])])]
   const specialists = [...new Set([...rules.specialists.map(s => s.specialistId), ...rules.blocks.flatMap(b => b.specialistId ? [b.specialistId] : [])])]
