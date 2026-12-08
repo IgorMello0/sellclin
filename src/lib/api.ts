@@ -913,8 +913,14 @@ export const rolesApi = {
 }
 
 // Empresas (Clínicas)
+export type LeadRoutingMode = 'manual' | 'automatic_equal' | 'semi_automatic'
+export type LeadRoutingSettings = { mode: LeadRoutingMode; sdrs: { id: number; name: string; weight: number }[] }
+
 export const empresasApi = {
   getMyCompany: async () => apiRequest<any>('/empresas/my-company'),
+  getLeadRouting: async () => apiRequest<LeadRoutingSettings>('/empresas/my-company/lead-routing'),
+  saveLeadRouting: async (data: { mode: LeadRoutingMode; weights?: Record<number, number> }) =>
+    apiRequest<{ mode: LeadRoutingMode }>('/empresas/my-company/lead-routing', { method: 'PUT', body: JSON.stringify(data) }),
   myCompanies: async () => apiRequest<Array<any>>('/empresas/my-companies'),
   myCompany: async () => apiRequest<any>('/empresas/my-company'),
   getAll: async (params?: { page?: number; pageSize?: number }) => {

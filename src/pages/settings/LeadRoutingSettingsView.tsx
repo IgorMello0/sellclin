@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Slider } from '@/components/ui/slider';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { empresasApi, usuariosApi } from '@/lib/api';
+import { empresasApi, type LeadRoutingMode, type LeadRoutingSettings } from '@/lib/api';
 
 export function LeadRoutingSettingsView() {
   const { professional } = useAuth();
@@ -12,58 +12,41 @@ export function LeadRoutingSettingsView() {
   
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [leadRoutingMode, setLeadRoutingMode] = useState('automatic_equal');
-  const [companyId, setCompanyId] = useState<number | null>(null);
+  const [leadRoutingMode, setLeadRoutingMode] = useState<LeadRoutingMode>('manual');
+  const [loadError, setLoadError] = useState('');
   
-  const [sdrs, setSdrs] = useState<any[]>([]);
+  const [sdrs, setSdrs] = useState<LeadRoutingSettings['sdrs']>([]);
   const [weights, setWeights] = useState<Record<number, number>>({});
 
   useEffect(() => {
-    loadData();
+    if (!professional?.companyId) {
+      setLoadError('Nenhuma clínica selecionada.');
+      setLoading(false);
+      return;
+    }
+    let current = true;
+    setLoading(true);
+    setLoadError('');
+    void empresasApi.getLeadRouting().then(response => {
+      if (!current) return;
+      if (!response.success || !response.data) throw new Error(response.error?.message || 'Não foi possível carregar o roteamento.');
+      setLeadRoutingMode(response.data.mode);
+      setSdrs(response.data.sdrs);
+      setWeights(Object.fromEntries(response.data.sdrs.map(sdr => [sdr.id, sdr.weight])));
+    }).catch(error => {
+      if (current) setLoadError(error instanceof Error ? error.message : 'Não foi possível carregar o roteamento.');
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
   }, [professional?.companyId]);
 
-  const loadData = async () => {
-    if (!professional?.companyId) return;
-    try {
-      setLoading(true);
-      const [empRes, usrRes] = await Promise.all([
-        empresasApi.getAll(),
-        usuariosApi.getAll()
-      ]);
-      
-      if (empRes.success && empRes.data) {
-        const company = empRes.data.find((c: any) => c.id === professional.companyId);
-        if (company) {
-          setCompanyId(company.id);
-          setLeadRoutingMode(company.leadRoutingMode || 'automatic_equal');
-        }
-      }
-      
-      if (usrRes.success && usrRes.data) {
-        const sdrUsers = usrRes.data.filter((u: any) => 
-          u.role?.isSDR && 
-          (u.companyId === professional.companyId || u.companyAccess?.some((ca: any) => ca.companyId === professional.companyId))
-        );
-        setSdrs(sdrUsers);
-        
-        const initialWeights: Record<number, number> = {};
-        sdrUsers.forEach((u: any) => {
-          initialWeights[u.id] = u.leadRoutingWeight || 0;
-        });
-        setWeights(initialWeights);
-      }
-    } catch (e) {
-      toast({ title: 'Erro', description: 'Não foi possível carregar dados do roteamento', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const totalPercentage = Object.values(weights).reduce((sum, w) => sum + (w || 0), 0);
   const remainingPercentage = 100 - totalPercentage;
 
   const handleSave = async () => {
-    if (!companyId) return;
+    if (saving) return;
     
     if (leadRoutingMode === 'semi_automatic' && totalPercentage > 100) {
       toast({ title: 'Erro', description: 'A soma das porcentagens não pode ultrapassar 100%.', variant: 'destructive' });
@@ -72,19 +55,12 @@ export function LeadRoutingSettingsView() {
     
     setSaving(true);
     try {
-      const res = await empresasApi.update(companyId, { leadRoutingMode });
+      const res = await empresasApi.saveLeadRouting({
+        mode: leadRoutingMode,
+        ...(leadRoutingMode === 'semi_automatic' ? { weights } : {}),
+      });
       if (!res.success) throw new Error(res.error?.message || 'Erro ao salvar configurações da empresa');
 
-      if (leadRoutingMode === 'semi_automatic') {
-        const promises = sdrs.map(sdr => {
-          const newWeight = weights[sdr.id];
-          if (sdr.leadRoutingWeight !== newWeight) {
-            return usuariosApi.update(sdr.id, { leadRoutingWeight: newWeight });
-          }
-          return Promise.resolve();
-        });
-        await Promise.all(promises);
-      }
 
       toast({ title: 'Salvo!', description: 'Configurações de roteamento atualizadas com sucesso.' });
     } catch (e: any) {
@@ -97,6 +73,7 @@ export function LeadRoutingSettingsView() {
   if (loading) {
     return <div className="text-sm text-center py-8 text-muted-foreground">Carregando dados de roteamento...</div>;
   }
+  if (loadError) return <p role="alert" className="py-4 text-sm text-red-700">{loadError}</p>;
 
   return (
     <div className="w-full max-w-5xl animate-in fade-in duration-500 pb-12 space-y-8">
@@ -115,7 +92,7 @@ export function LeadRoutingSettingsView() {
           <label className="text-xs font-bold text-slate-700 uppercase tracking-widest">
             Estratégia de Distribuição
           </label>
-          <Select value={leadRoutingMode} onValueChange={setLeadRoutingMode}>
+          <Select value={leadRoutingMode} onValueChange={value => setLeadRoutingMode(value as LeadRoutingMode)} disabled={saving}>
             <SelectTrigger className="h-12 bg-slate-50 border-slate-200 focus:ring-[#F97316]/20">
               <SelectValue placeholder="Selecione o modo">
                 {leadRoutingMode === 'manual' ? 'Atribuição Manual' : 
@@ -150,7 +127,7 @@ export function LeadRoutingSettingsView() {
             <div className={`p-4 rounded-xl border transition-all ${leadRoutingMode === 'semi_automatic' ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-100'}`}>
               <p className={`text-sm font-bold ${leadRoutingMode === 'semi_automatic' ? 'text-orange-700' : 'text-slate-700'}`}>Atribuição Semi-Automática</p>
               <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                O sistema distribuirá os leads respeitando a porcentagem configurada individualmente para cada SDR.
+                Cada SDR recebe a porcentagem definida. A parte restante fica sem responsável.
               </p>
             </div>
           </div>

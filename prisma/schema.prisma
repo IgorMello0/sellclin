@@ -519,6 +519,7 @@ model Empresa {
   plan                   String?
   maxDiscountPercentage  Decimal?  @default(0) @map("max_discount_percentage")
   leadRoutingMode        String    @default("manual") @map("lead_routing_mode")
+  leadRoutingWeights     Json?     @map("lead_routing_weights")
   openHour               String    @default("08:00") @map("open_hour")
   contactCadence         Int       @default(5) @map("contact_cadence")
   closeHour              String    @default("20:00") @map("close_hour")

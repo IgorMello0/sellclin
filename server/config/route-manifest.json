@@ -1090,6 +1090,24 @@
     ]
   },
   {
+    "method": "GET",
+    "path": "/api/empresas/my-company/lead-routing",
+    "source": "server/routes/empresas.ts",
+    "guards": [
+      "auth()",
+      "requireCompanyOwner()"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/api/empresas/my-company/lead-routing",
+    "source": "server/routes/empresas.ts",
+    "guards": [
+      "auth()",
+      "requireCompanyOwner()"
+    ]
+  },
+  {
     "method": "POST",
     "path": "/api/empresas/my-company/whatsapp/connect/pairing-code",
     "source": "server/routes/empresas.ts",

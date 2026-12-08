@@ -1,5 +1,6 @@
 import { createLeadProposals, proposalInput, validateProposalTeam } from '../services/funnel-proposals.js'
 import { leadVisibility } from '../services/funnel-access.js'
+import { chooseSdrForCompany } from '../services/sdr-routing.js'
 import { Router } from 'express'
 import { prisma } from '../prisma.js'
 import { auth, requireModule } from '../middleware/auth.js'
@@ -229,43 +230,7 @@ router.post('/', auth(), async (req, res) => {
     }
 
     // Roteamento AutomÃ¡tico de SDRs (apenas se quem criou NÃƒO for um SDR)
-    if (!sdrId && companyId) {
-      const empresa = await prisma.empresa.findUnique({
-        where: { id: companyId },
-        select: { leadRoutingMode: true }
-      });
-
-      if (empresa && empresa.leadRoutingMode !== 'manual') {
-        const sdrs = await prisma.usuario.findMany({
-          where: {
-            companyId,
-            isActive: true,
-            role: { isSDR: true }
-          },
-          select: { id: true, leadRoutingWeight: true }
-        });
-
-        if (sdrs.length > 0) {
-          if (empresa.leadRoutingMode === 'automatic_equal') {
-            // DistribuiÃ§Ã£o uniforme (Roleta randomizada)
-            const randomIndex = Math.floor(Math.random() * sdrs.length);
-            sdrId = sdrs[randomIndex].id;
-          } else if (empresa.leadRoutingMode === 'semi_automatic') {
-            // DistribuiÃ§Ã£o ponderada (Pesos customizados)
-            const totalWeight = sdrs.reduce((acc, sdr) => acc + (sdr.leadRoutingWeight || 1), 0);
-            let random = Math.random() * totalWeight;
-            for (const sdr of sdrs) {
-              random -= (sdr.leadRoutingWeight || 1);
-              if (random <= 0) {
-                sdrId = sdr.id;
-                break;
-              }
-            }
-            if (!sdrId) sdrId = sdrs[sdrs.length - 1].id;
-          }
-        }
-      }
-    }
+    if (!sdrId && companyId) sdrId = await chooseSdrForCompany(prisma, companyId);
 
     if (phone) {
       const existingLead = await prisma.lead.findFirst({

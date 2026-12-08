@@ -23,6 +23,8 @@ import { router as conversations } from './conversas.js'
 import { router as categories } from './categories.js'
 import { router as roles } from './roles.js'
 import { router as webhooks } from './webhooks.js'
+import { router as empresas } from './empresas.js'
+import { chooseSdrForCompany } from '../services/sdr-routing.js'
 
 function matches(row: any, where: any): boolean {
   if (!where) return true
@@ -57,7 +59,7 @@ let base: string
 beforeAll(async () => {
   const app = express()
   app.use(express.json({ verify: (req, _res, buffer) => { (req as express.Request).rawBody = buffer.toString('utf8') } }), routePolicy)
-  for (const [prefix, router] of Object.entries({ mensagens: messages, catalogo: catalog, 'ficha-templates': templates, fichas, profissionais: professionals, notifications, conversas: conversations, categorias: categories, roles, webhooks })) app.use(`/api/${prefix}`, router)
+  for (const [prefix, router] of Object.entries({ mensagens: messages, catalogo: catalog, 'ficha-templates': templates, fichas, profissionais: professionals, notifications, conversas: conversations, categorias: categories, roles, webhooks, empresas })) app.use(`/api/${prefix}`, router)
   app.get('/api/unregistered', (_req, res) => res.json({ leaked: true }))
   app.use((error: any, _req: any, res: any, _next: any) => res.status(400).json({ error: error.message }))
   server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)) })
@@ -103,6 +105,59 @@ it('shows only assigned conversations to an SDR and includes unassigned conversa
   expect(owner.pagination.total).toBe(2)
   await request('/api/conversas?page=1&pageSize=10&summary=true')
   expect(state.calls.some(call => call.model === 'conversa' && call.include?.mensagens?.take === 1)).toBe(true)
+})
+
+it('saves the mode and weights together for the active clinic and rejects foreign SDRs', async () => {
+  const clinics = [
+    { id: 1, ownerId: 7, isActive: true, leadRoutingMode: 'automatic_equal', leadRoutingWeights: null },
+    { id: 2, ownerId: 7, isActive: true, leadRoutingMode: 'automatic_equal', leadRoutingWeights: null },
+  ]
+  state.db.empresa = model('empresa', clinics)
+  state.db.empresa.update.mockImplementation(async ({ where, data }: any) => {
+    state.writes.push({ model: 'empresa', where, data })
+    const clinic = clinics.find(clinic => clinic.id === where.id)!
+    Object.assign(clinic, data)
+    return clinic
+  })
+  const eligible = (companyId: number) => ({ companyId, isActive: true, role: { isSDR: true } })
+  state.db.usuario.findMany.mockImplementation(async ({ where }: any) => {
+    const companyId = where.OR[0].companyAccess.some.companyId
+    return [
+      { id: 20, name: 'SDR compartilhada', leadRoutingWeight: 1, companyAccess: [eligible(1), eligible(2)] },
+      { id: 22, name: 'SDR clínica 2', leadRoutingWeight: 1, companyAccess: [eligible(2)] },
+    ].filter(user => user.companyAccess.some(access => access.companyId === companyId))
+  })
+  const path = '/api/empresas/my-company/lead-routing'
+  const selection = { mode: 'semi_automatic', weights: { 20: 0, 22: 80 } }
+  expect((await request(path, { method: 'PUT', body: selection })).status).toBe(403)
+  expect((await request(path, { method: 'PUT', type: 'profissional', company: 1, body: selection })).status).toBe(400)
+  expect((await request(path, { method: 'PUT', type: 'profissional', company: 2, body: { ...selection, weights: { 20: 90, 22: 11 } } })).status).toBe(400)
+  expect(state.writes).toEqual([])
+  expect((await request(path, { method: 'PUT', type: 'profissional', company: 2, body: selection })).status).toBe(200)
+  expect(state.writes).toEqual([{
+    model: 'empresa', where: { id: 2 }, data: { leadRoutingMode: 'semi_automatic', leadRoutingWeights: selection.weights },
+  }])
+  const reload = await request(path, { type: 'profissional', company: 2 })
+  expect((await reload.json()).data).toEqual({
+    mode: 'semi_automatic',
+    sdrs: [{ id: 20, name: 'SDR compartilhada', weight: 0 }, { id: 22, name: 'SDR clínica 2', weight: 80 }],
+  })
+  const random = vi.spyOn(Math, 'random')
+  try {
+    random.mockReturnValue(0)
+    await expect(chooseSdrForCompany(state.db, 2)).resolves.toBe(22)
+    random.mockReturnValue(0.8)
+    await expect(chooseSdrForCompany(state.db, 2)).resolves.toBeNull()
+    await expect(chooseSdrForCompany(state.db, 1)).resolves.toBe(20)
+  } finally {
+    random.mockRestore()
+  }
+})
+
+it('does not use the equal distribution when semi-automatic weights were never saved', async () => {
+  state.db.empresa.findUnique.mockResolvedValue({ leadRoutingMode: 'semi_automatic', leadRoutingWeights: null })
+  state.db.usuario.findMany.mockResolvedValue([{ id: 20, leadRoutingWeight: 1 }, { id: 22, leadRoutingWeight: 1 }])
+  await expect(chooseSdrForCompany(state.db, 1)).resolves.toBeNull()
 })
 
 async function postMeta(phoneNumberId: string, validSignature = true) {

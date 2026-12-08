@@ -1,11 +1,13 @@
 import { integrationHttpClient } from '../services/integration-http.js'
 import { companyProfileSelect, getCompanyProfile } from '../services/company-profile.js'
 import { Router } from 'express'
+import { z } from 'zod'
 import { prisma } from '../prisma.js'
 import { auth, requireCompanyAccess, requireCompanyOwner, requireModule } from '../middleware/auth.js'
 import { createErrorResponse, createSuccessResponse, parsePagination } from '../utils/response.js'
 import { ensureCompanyDefaults } from '../bootstrap/defaults.js'
 import { assertCanCreateClinic, BillingLimitError, canCompanyAccessModule } from '../services/billing.js'
+import { activeSdrWhere, effectiveSdrWeights, leadRoutingSelect, routingModes } from '../services/sdr-routing.js'
 import {
   diagnoseCentralEvolution,
   disconnectCentralWhatsapp,
@@ -64,6 +66,62 @@ router.get('/my-company', auth(), async (req, res) => {
   } catch (error: any) {
     console.error('[Empresas] Erro ao buscar minha empresa:', error)
     res.status(500).json(createErrorResponse(error.message || 'Erro ao buscar empresa', 500))
+  }
+})
+
+const leadRoutingInput = z.object({
+  mode: z.enum(routingModes),
+  weights: z.record(z.string().regex(/^[1-9]\d{0,9}$/), z.number().int().min(0).max(100)).optional(),
+}).strict()
+
+router.get('/my-company/lead-routing', auth(), requireCompanyOwner(), async (req, res) => {
+  const companyId = req.user!.companyId!
+  try {
+    const [company, sdrs] = await Promise.all([
+      prisma.empresa.findUnique({ where: { id: companyId }, select: leadRoutingSelect }),
+      prisma.usuario.findMany({
+        where: activeSdrWhere(companyId),
+        select: { id: true, name: true, leadRoutingWeight: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      }),
+    ])
+    if (!company) return res.status(404).json(createErrorResponse('Clínica não encontrada.', 404))
+    const weights = new Map(effectiveSdrWeights(sdrs, company.leadRoutingWeights).map(item => [item.id, item.weight]))
+    res.json(createSuccessResponse({
+      mode: routingModes.find(mode => mode === company.leadRoutingMode) ?? 'manual',
+      sdrs: sdrs.map(({ id, name }) => ({ id, name, weight: weights.get(id) ?? 0 })),
+    }))
+  } catch (error) {
+    console.error('[Empresas] Erro ao carregar roteamento:', error)
+    res.status(500).json(createErrorResponse('Erro ao carregar roteamento.', 500))
+  }
+})
+
+router.put('/my-company/lead-routing', auth(), requireCompanyOwner(), async (req, res) => {
+  const parsed = leadRoutingInput.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json(createErrorResponse('Confira o modo de roteamento e as porcentagens.', 400))
+  const companyId = req.user!.companyId!
+  const { mode, weights } = parsed.data
+  try {
+    if (mode === 'semi_automatic') {
+      if (!weights || Object.values(weights).reduce((sum, weight) => sum + weight, 0) > 100) {
+        return res.status(400).json(createErrorResponse('Informe porcentagens cuja soma seja de até 100%.', 400))
+      }
+      const activeSdrs = await prisma.usuario.findMany({ where: activeSdrWhere(companyId), select: { id: true } })
+      const eligible = new Set(activeSdrs.map(({ id }) => String(id)))
+      if (Object.keys(weights).some(id => !eligible.has(id))) {
+        return res.status(400).json(createErrorResponse('A equipe mudou. Recarregue a página e revise os SDRs ativos.', 400))
+      }
+    }
+    await prisma.empresa.update({
+      where: { id: companyId },
+      data: { leadRoutingMode: mode, ...(mode === 'semi_automatic' ? { leadRoutingWeights: weights } : {}) },
+      select: { id: true },
+    })
+    res.json(createSuccessResponse({ mode }))
+  } catch (error) {
+    console.error('[Empresas] Erro ao salvar roteamento:', error)
+    res.status(500).json(createErrorResponse('Erro ao salvar roteamento.', 500))
   }
 })
 
@@ -522,7 +580,7 @@ router.put('/:id', auth(), requireCompanyOwner('id'), async (req, res) => {
         return res.status(400).json(createErrorResponse('O desconto maximo deve estar entre 0 e 100', 400))
       }
     }
-    if (leadRoutingMode !== undefined && !['manual', 'automatic_equal', 'semi_automatic'].includes(leadRoutingMode)) {
+    if (leadRoutingMode !== undefined && !routingModes.includes(leadRoutingMode)) {
       return res.status(400).json(createErrorResponse('Modo de roteamento invalido', 400))
     }
 
