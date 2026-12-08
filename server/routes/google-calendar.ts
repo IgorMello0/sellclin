@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { prisma } from '../prisma.js'
 import { auth, requireCompanyOwner, requireModule } from '../middleware/auth.js'
 import { createErrorResponse, createSuccessResponse } from '../utils/response.js'
@@ -7,6 +8,7 @@ import {
   handleGoogleCalendarCallback,
   resyncCompanyAppointments,
 } from '../services/google-calendar.js'
+import { GoogleCalendarImportError, importGoogleCalendarAppointments, previewGoogleCalendarImport } from '../services/google-calendar-import.js'
 
 export const router = Router()
 
@@ -30,6 +32,8 @@ router.get('/status', auth(), requireModule('agendamentos'), async (req, res) =>
     const pendingCount = await prisma.appointment.count({
       where: {
         companyId,
+        googleImportSource: null,
+        status: { not: 'cancelado' },
         googleSyncStatus: { in: ['pending', 'error', 'not_synced'] },
       },
     })
@@ -92,7 +96,7 @@ router.post('/disconnect', auth(), requireModule('agendamentos'), requireCompany
 
     await prisma.googleCalendarConnection.deleteMany({ where: { companyId } })
     await prisma.appointment.updateMany({
-      where: { companyId },
+      where: { companyId, googleImportSource: null },
       data: {
         googleEventId: null,
         googleCalendarId: null,
@@ -116,5 +120,39 @@ router.post('/resync', auth(), requireModule('agendamentos'), requireCompanyOwne
     res.json(createSuccessResponse(result))
   } catch (error: any) {
     res.status(500).json(createErrorResponse(error.message || 'Erro ao sincronizar agenda', 500))
+  }
+})
+
+const importSelection = z.object({
+  source: z.string().regex(/^[a-f0-9]{64}$/),
+  eventIds: z.array(z.string().min(1).max(1024)).min(1).max(25),
+  specialistId: z.number().int().positive().max(2147483647).nullable(),
+}).strict()
+
+function sendImportError(res: import('express').Response, error: unknown) {
+  if (error instanceof GoogleCalendarImportError) {
+    res.status(error.status).json(createErrorResponse(error.message, error.status))
+    return
+  }
+  res.status(502).json(createErrorResponse('Não foi possível consultar a agenda do Google. Confira a conexão e tente novamente.', 502))
+}
+
+router.get('/import', auth(), requireModule('agendamentos'), requireCompanyOwner(), async (req, res) => {
+  try {
+    res.json(createSuccessResponse(await previewGoogleCalendarImport(req.user!.companyId!)))
+  } catch (error) {
+    sendImportError(res, error)
+  }
+})
+
+router.post('/import', auth(), requireModule('agendamentos'), requireCompanyOwner(), async (req, res) => {
+  const parsed = importSelection.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json(createErrorResponse('Selecione até 25 eventos e confira o responsável pela agenda.', 400))
+  try {
+    const { source, eventIds, specialistId } = parsed.data
+    const results = await importGoogleCalendarAppointments(req.user!.companyId!, source, eventIds, specialistId)
+    res.json(createSuccessResponse({ results }))
+  } catch (error) {
+    sendImportError(res, error)
   }
 })

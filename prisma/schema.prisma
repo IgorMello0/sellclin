@@ -316,6 +316,8 @@ model Appointment {
   notes            String?
   googleEventId    String?                  @map("google_event_id")
   googleCalendarId String?                  @map("google_calendar_id")
+  googleImportSource String?                @map("google_import_source")
+  googleImportedTitle String?               @map("google_imported_title")
   googleSyncStatus GoogleCalendarSyncStatus @default(not_synced) @map("google_sync_status")
   googleSyncError  String?                  @map("google_sync_error")
   createdAt        DateTime                 @default(now()) @map("created_at")
@@ -340,6 +342,7 @@ model Appointment {
   @@index([professionalId, startTime], map: "appointments_professional_start_idx")
   @@index([especialistaId, startTime], map: "appointments_specialist_start_idx")
   @@index([leadId], map: "appointments_lead_idx")
+  @@unique([companyId, googleImportSource, googleEventId], map: "appointments_google_import_key")
   @@map("appointments")
 }
 

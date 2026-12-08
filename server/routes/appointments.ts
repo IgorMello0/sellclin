@@ -303,6 +303,7 @@ router.get('/:id', auth(), requireModule('agendamentos'), async (req, res) => {
     where: { id, companyId: req.user!.companyId },
       include: {
         professional: { select: { id: true, name: true, specialization: true } },
+        especialista: { select: { id: true, name: true } },
         client: true,
         lead: { include: { proposals: true } },
         service: true,

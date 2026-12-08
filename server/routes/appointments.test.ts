@@ -3,7 +3,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ db: {} as any }))
 vi.mock('../prisma.js', () => ({ prisma: state.db }))
-vi.mock('../middleware/auth.js', () => ({ auth: () => (_req: any, _res: any, next: any) => next(), requireModule: () => (_req: any, _res: any, next: any) => next() }))
+vi.mock('../middleware/auth.js', () => {
+  const allow = () => (_req: any, _res: any, next: any) => next()
+  return { auth: allow, requireModule: allow, requireCompanyOwner: allow }
+})
 vi.mock('../middleware/action-permissions.js', () => ({ actionPermissions: () => (_req: any, _res: any, next: any) => next(), hasActionPermission: async () => true }))
 vi.mock('../services/tenant.js', () => ({
   assertClientBelongsToCompany: vi.fn(),

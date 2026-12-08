@@ -1,5 +1,6 @@
 import { loadAllPages } from '@/lib/funnel';
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -17,8 +18,12 @@ import AgendaRulesDialog from './AgendaRulesDialog';
 import { stageBehavior } from '../../server/utils/funnel-stages';
 
 const Appointments = () => {
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [currentWeek, setCurrentWeek] = useState(new Date());
+  const [searchParams] = useSearchParams();
+  const requestedDate = searchParams.get('data');
+  const initialDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? parseISO(requestedDate) : new Date();
+  const [selectedDate, setSelectedDate] = useState<Date>(() => Number.isFinite(+initialDate) ? initialDate : new Date());
+  const [currentWeek, setCurrentWeek] = useState(selectedDate);
+  const requestedSpecialist = searchParams.get('especialista');
   const [viewMode, setViewMode] = useState<'dia' | 'semana' | 'mes'>('semana');
   const [searchQuery, setSearchQuery] = useState('');
   const [appointments, setAppointments] = useState<any[]>([]);
@@ -56,8 +61,8 @@ const Appointments = () => {
           id: apt.id,
           date: parseISO(apt.startTime),
           time: format(parseISO(apt.startTime), "HH:mm"),
-          clientName: apt.client?.name || apt.lead?.name || "Paciente s/ Nome",
-          service: apt.service?.name || "Serviço s/ Nome",
+          clientName: apt.client?.name || apt.lead?.name || apt.googleImportedTitle || "Paciente s/ Nome",
+          service: apt.service?.name || (apt.googleImportedTitle ? "Google Calendar" : "Serviço s/ Nome"),
           status: apt.status || "agendado",
           duration: Math.round((new Date(apt.endTime).getTime() - new Date(apt.startTime).getTime()) / 60000),
           leadStatus: apt.lead?.status || null,
@@ -133,9 +138,11 @@ const Appointments = () => {
         item.id.toString() === professional.id?.toString()
         && item._isUsuario === (loggedType === 'user')
       );
-      setSelectedProfFilter((defaultProf || professionalsList[0])._selectionKey);
+      const linkedSpecialist = requestedSpecialist && professionalsList.find(item =>
+        item._selectionKey === `user:${requestedSpecialist}`);
+      setSelectedProfFilter((linkedSpecialist || defaultProf || professionalsList[0])._selectionKey);
     }
-  }, [professionalsList, professional, selectedProfFilter]);
+  }, [professionalsList, professional, selectedProfFilter, requestedSpecialist]);
 
   useEffect(() => {
     if (selectedProfFilter) loadAppointments();

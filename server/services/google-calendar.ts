@@ -70,7 +70,8 @@ export async function handleGoogleCalendarCallback(code: string, stateToken: str
     where: { companyId: state.companyId },
   })
 
-  const refreshToken = tokens.refresh_token || current?.refreshToken || null
+  const sameAccount = googleEmail && current?.googleEmail?.toLowerCase() === googleEmail.toLowerCase()
+  const refreshToken = tokens.refresh_token || (sameAccount ? current?.refreshToken : null)
   if (!refreshToken) {
     throw new Error('Google nao retornou refresh token. Remova o acesso no Google e conecte novamente.')
   }
@@ -80,11 +81,11 @@ export async function handleGoogleCalendarCallback(code: string, stateToken: str
     update: {
       googleEmail,
       calendarId: 'primary',
-      accessToken: tokens.access_token || current?.accessToken || null,
+      accessToken: tokens.access_token || (sameAccount ? current?.accessToken : null) || null,
       refreshToken,
       scope: tokens.scope || current?.scope || null,
       tokenType: tokens.token_type || current?.tokenType || null,
-      expiryDate: tokens.expiry_date ? BigInt(tokens.expiry_date) : current?.expiryDate || null,
+      expiryDate: tokens.expiry_date ? BigInt(tokens.expiry_date) : (sameAccount ? current?.expiryDate : null) || null,
       status: 'connected',
       lastError: null,
     },
@@ -110,7 +111,7 @@ export async function handleGoogleCalendarCallback(code: string, stateToken: str
   return { companyId: state.companyId, googleEmail, initialSync }
 }
 
-async function getConnection(companyId?: number | null) {
+export async function getConnection(companyId?: number | null) {
   if (!companyId) return null
   return prisma.googleCalendarConnection.findUnique({ where: { companyId } })
 }
@@ -147,7 +148,7 @@ async function getAuthorizedAccessToken(connection: NonNullable<Awaited<ReturnTy
   return accessToken.token
 }
 
-async function googleCalendarRequest(
+export async function googleCalendarRequest(
   connection: NonNullable<Awaited<ReturnType<typeof getConnection>>>,
   path: string,
   init: RequestInit = {}
@@ -209,7 +210,7 @@ export async function syncAppointmentToGoogle(appointmentId: number) {
     include: { client: true, lead: true, service: true, professional: true },
   })
 
-  if (!appointment?.companyId) return null
+  if (!appointment?.companyId || appointment.googleImportSource) return null
 
   try {
     const connection = await getConnection(appointment.companyId)
@@ -271,7 +272,7 @@ export async function syncAppointmentToGoogle(appointmentId: number) {
 
 export async function deleteAppointmentFromGoogle(appointmentId: number) {
   const appointment = await prisma.appointment.findUnique({ where: { id: appointmentId } })
-  if (!appointment?.companyId || !appointment.googleEventId) return null
+  if (!appointment?.companyId || !appointment.googleEventId || appointment.googleImportSource) return null
 
   try {
     const connection = await getConnection(appointment.companyId)
@@ -301,6 +302,7 @@ export async function resyncCompanyAppointments(companyId: number) {
   const appointments = await prisma.appointment.findMany({
     where: {
       companyId,
+      googleImportSource: null,
       status: { not: 'cancelado' },
     },
     select: { id: true },

@@ -31,6 +31,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+const toLocalInput = (value: string) => format(parseISO(value), "yyyy-MM-dd'T'HH:mm");
 
 interface AppointmentQuickViewProps {
   appointmentId: number | null;
@@ -46,6 +49,7 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
   const [data, setData] = useState<any>(null);
   const [tempStatus, setTempStatus] = useState<string>('');
   const [tempNotes, setTempNotes] = useState<string>('');
+  const [tempRange, setTempRange] = useState({ start: '', end: '' });
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -67,6 +71,9 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
         setData(response.data);
         setTempStatus(response.data.status);
         setTempNotes(response.data.notes || '');
+        if (response.data.googleImportSource) {
+          setTempRange({ start: toLocalInput(response.data.startTime), end: toLocalInput(response.data.endTime) });
+        }
       } else {
         toast({ title: 'Erro', description: response.error?.message || 'Não foi possível carregar os detalhes.', variant: 'destructive' });
         onClose();
@@ -107,6 +114,11 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
     if (!data) return;
     setSaving(true);
     try {
+      const changedTime = data.googleImportSource
+        && (tempRange.start !== toLocalInput(data.startTime) || tempRange.end !== toLocalInput(data.endTime));
+      const start = changedTime ? new Date(tempRange.start) : new Date(data.startTime);
+      const end = changedTime ? new Date(tempRange.end) : new Date(data.endTime);
+      if (!(+end > +start)) throw new Error('Informe um horário de início e fim válido.');
       const request = {
         status: nextStatus,
         notes: tempNotes,
@@ -114,8 +126,8 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
         professionalId: data.professionalId,
         clientId: data.clientId,
         serviceId: data.serviceId,
-        startTime: data.startTime,
-        endTime: data.endTime
+        startTime: changedTime ? start.toISOString() : data.startTime,
+        endTime: changedTime ? end.toISOString() : data.endTime,
       };
       let response = await appointmentsApi.update(data.id, request);
       if (response.error?.reason === 'schedule_conflict' && response.error.canOverride) {
@@ -136,10 +148,10 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
     }
   };
 
-  const clientName = data?.client?.name || data?.lead?.name || 'Paciente s/ Nome';
+  const clientName = data?.client?.name || data?.lead?.name || data?.googleImportedTitle || 'Paciente s/ Nome';
   const clientPhone = data?.client?.phone || data?.lead?.phone || '';
   const serviceName = data?.service?.name || 'Avaliação / Consulta';
-  const profName = data?.professional?.name || 'Profissional';
+  const profName = data?.especialista?.name || data?.professional?.name || 'Profissional';
   const isLead = !!data?.lead;
   const appointmentDate = data ? format(parseISO(data.startTime), "dd/MM/yyyy") : '';
   const appointmentTime = data ? format(parseISO(data.startTime), "HH:mm") : '';
@@ -332,6 +344,24 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
                 )}
               </div>
 
+              {data.googleImportSource && allowAction('agendamentos', 'editarAgendamentos') && (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-500">Importado do Google. As alterações ficam no SellClin.</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="grid gap-1 text-xs font-semibold">
+                      Início
+                      <Input type="datetime-local" value={tempRange.start}
+                        onChange={event => setTempRange(range => ({ ...range, start: event.target.value }))} />
+                    </label>
+                    <label className="grid gap-1 text-xs font-semibold">
+                      Fim
+                      <Input type="datetime-local" value={tempRange.end}
+                        onChange={event => setTempRange(range => ({ ...range, end: event.target.value }))} />
+                    </label>
+                  </div>
+                </div>
+              )}
+
               {/* Observações */}
               <div>
                 <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Observações</p>
@@ -366,17 +396,19 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
               Apagar
             </Button>
 
-            <Button 
-              onClick={async () => {
-                const saved = await handleSave('cancelado');
-                if (saved) onReschedule?.(data);
-              }}
-              variant="outline"
-              className="flex-1 h-9 rounded-lg font-bold border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-800 px-2 text-[11px] shadow-sm"
-            >
-              <span className="material-symbols-outlined text-[14px] mr-1">edit_calendar</span>
-              Reagendar
-            </Button>
+            {!data?.googleImportSource && (
+              <Button
+                onClick={async () => {
+                  const saved = await handleSave('cancelado');
+                  if (saved) onReschedule?.(data);
+                }}
+                variant="outline"
+                className="flex-1 h-9 rounded-lg font-bold border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-800 px-2 text-[11px] shadow-sm"
+              >
+                <span className="material-symbols-outlined text-[14px] mr-1">edit_calendar</span>
+                Reagendar
+              </Button>
+            )}
 
             {isLead ? (
               <Button 
@@ -387,7 +419,7 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
                 <span className="material-symbols-outlined text-[14px] mr-1">filter_alt</span>
                 No Funil
               </Button>
-            ) : (
+            ) : (!data?.googleImportSource || data?.client) && (
               <Button 
                 onClick={() => { onClose(); navigate('/pacientes'); }}
                 variant="outline"

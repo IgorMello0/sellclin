@@ -939,11 +939,29 @@ export const empresasApi = {
   restartWhatsapp: async () => apiRequest<any>('/empresas/my-company/whatsapp/restart', { method: 'POST' }),
 }
 
+export type GoogleCalendarImportPreview = {
+  source: string
+  events: { id: string; title: string; startTime: string; endTime: string }[]
+  specialists: { id: number; name: string }[]
+}
+
+export type GoogleCalendarImportResult = {
+  id: string
+  status: 'imported' | 'duplicate' | 'unavailable' | 'failed'
+  message?: string
+}
+
 export const googleCalendarApi = {
   status: async () => apiRequest<any>('/google-calendar/status'),
   connect: async () => apiRequest<{ url: string }>('/google-calendar/connect'),
   disconnect: async () => apiRequest<any>('/google-calendar/disconnect', { method: 'POST' }),
   resync: async () => apiRequest<any>('/google-calendar/resync', { method: 'POST' }),
+  previewImport: async () => apiRequest<GoogleCalendarImportPreview>('/google-calendar/import'),
+  importAppointments: async (selection: { source: string; eventIds: string[]; specialistId: number | null }) =>
+    apiRequest<{ results: GoogleCalendarImportResult[] }>('/google-calendar/import', {
+      method: 'POST',
+      body: JSON.stringify(selection),
+    }),
 }
 
 export const whatsappMetaApi = {

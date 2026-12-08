@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -28,6 +28,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TemplateCatalog } from '@/components/whatsapp/TemplateCatalog';
+import { GoogleCalendarImport } from '@/components/GoogleCalendarImport';
 
 type IntegrationKey = 'whatsappOfficial' | 'whatsappCoexistence' | 'whatsappUazapi' | 'instagram' | 'messenger' | 'googleCalendar';
 
@@ -166,7 +167,7 @@ const integrationOptions: IntegrationOption[] = [
   {
     id: 'googleCalendar',
     title: 'Google Calendar',
-    description: 'Sincronize a agenda da clinica com o Google Calendar.',
+    description: 'Envie agendamentos e importe consultas do Google Calendar.',
     status: 'Disponivel',
     available: true,
     logo: <img src="/integrations/google-calendar.webp" alt="Google Calendar" className={logoClass} />,
@@ -466,10 +467,14 @@ const Integrations = () => {
       const response = await googleCalendarApi.resync();
       if (!response.success) throw new Error(response.error?.message || 'Nao foi possivel sincronizar a agenda.');
       const result = response.data || {};
+      const sent = result.synced || 0;
+      const failed = result.failed || 0;
       toast({
-        title: 'Agenda sincronizada',
-        description: `${result.synced || 0} agendamento(s) sincronizado(s)${result.failed ? `; ${result.failed} falharam.` : '.'}`,
-        variant: result.failed ? 'destructive' : 'default',
+        title: failed ? 'Falha no envio para o Google' : 'Envio para o Google concluído',
+        description: failed
+          ? `${sent} enviados ao Google. ${failed} com falha.`
+          : sent === 1 ? '1 agendamento enviado ao Google.' : `${sent} agendamentos enviados ao Google.`,
+        variant: failed ? 'destructive' : 'default',
       });
       await loadGoogleCalendarStatus();
     } catch (error: any) {
@@ -991,24 +996,28 @@ const Integrations = () => {
                         </>
                       ) : (
                         <>
-                          <p className="mt-2 text-sm font-medium leading-relaxed text-slate-600">Conecte a conta Google da clinica para sincronizar os agendamentos.</p>
+                          <p className="mt-2 text-sm font-medium leading-relaxed text-slate-600">Conecte a conta Google da clínica para enviar agendamentos e importar consultas.</p>
                           <Button onClick={connectGoogleCalendar} disabled={workingKey === 'googleCalendar'} className="mt-4 bg-slate-950 font-bold hover:bg-slate-800">
                             {workingKey === 'googleCalendar' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <ArrowRight size={16} className="mr-2" />}
                             Conectar Google Calendar
                           </Button>
                         </>
                       )}
+                      <p className="mt-3 text-sm leading-relaxed text-slate-600">
+                        O Google autoriza o SellClin a consultar eventos para importação e enviar os agendamentos da clínica.{' '}
+                        <Link to="/politica-de-privacidade" className="font-medium underline">Política de Privacidade</Link>
+                      </p>
                     </div>
                   </div>
                 </div>
 
                 <div className="space-y-3">
                   <div className="rounded-lg border border-slate-200 bg-white p-4">
-                    <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">Ultima sincronizacao</p>
+                    <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">Último envio</p>
                     <p className="mt-2 text-sm font-black text-slate-950">
-                      {googleCalendarStatus?.lastSyncAt ? new Date(googleCalendarStatus.lastSyncAt).toLocaleString('pt-BR') : 'Ainda nao realizada'}
+                      {googleCalendarStatus?.lastSyncAt ? new Date(googleCalendarStatus.lastSyncAt).toLocaleString('pt-BR') : 'Nenhum envio realizado'}
                     </p>
-                    <p className="mt-3 text-xs font-black uppercase tracking-[0.2em] text-slate-400">Pendentes</p>
+                    <p className="mt-3 text-xs font-black uppercase tracking-[0.2em] text-slate-400">Envios pendentes</p>
                     <p className="mt-1 text-sm font-black text-slate-950">{googleCalendarStatus?.pendingCount || 0}</p>
                   </div>
 
@@ -1019,8 +1028,12 @@ const Integrations = () => {
                   {googleCalendarStatus?.status === 'connected' && (
                     <Button onClick={resyncGoogleCalendar} disabled={!!workingKey} className="w-full bg-slate-950 font-bold hover:bg-slate-800">
                       {workingKey === 'google-resync' ? <Loader2 size={16} className="mr-2 animate-spin" /> : <RefreshCcw size={16} className="mr-2" />}
-                      Sincronizar agenda
+                      Enviar ao Google
                     </Button>
+                  )}
+
+                  {googleCalendarStatus?.connected && professional?.role === 'profissional' && (
+                    <GoogleCalendarImport key={professional.companyId} disabled={!!workingKey} />
                   )}
 
                   {googleCalendarStatus?.connected && (
