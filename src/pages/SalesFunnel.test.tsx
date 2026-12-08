@@ -12,7 +12,7 @@ const fixture = vi.hoisted(() => ({
   toast: vi.fn(),
   lead: { id: 1, name: 'Paciente teste', phone: '11999990000', status: 'prospect_lead', value: 900, createdAt: '2026-09-14', proposals: [] as any[] },
 }));
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ professional: fixture.professional, hasPermission: () => true }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ professional: fixture.professional, hasPermission: () => true, hasModuleAccess: () => true }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: fixture.toast }) }));
 vi.mock('@/components/LeadDetailsModal', () => ({ LeadDetailsModal: () => null }));
 vi.mock('@/components/ProposalViewer', () => ({ ProposalViewer: () => null }));

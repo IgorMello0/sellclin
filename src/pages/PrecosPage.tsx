@@ -21,8 +21,8 @@ const PrecosPage = () => {
       plan: "start",
       desc: "O básico para organizar a casa. Ideal para clínicas estruturando o atendimento.",
       features: [
-        "Até 5 Usuários",
-        "Dashboard (Básico)",
+        "1 clínica e até 5 usuários",
+        "Dashboard comercial",
         "Agenda Inteligente",
         "Gestão de Clientes e Leads",
         "Funil Comercial (Kanban)",
@@ -39,11 +39,10 @@ const PrecosPage = () => {
       plan: "pro",
       desc: "O motor de vendas automatizado. Para clínicas que buscam crescimento agressivo.",
       features: [
-        "Até 10 Usuários",
-        "Integrações (WhatsApp Oficial)",
+        "Até 3 clínicas e 10 usuários por clínica",
+        "WhatsApp Oficial",
         "Campanhas & Disparos",
         "Engenharia de Metas",
-        "Dashboard de Conversão",
         "Tudo do plano Start"
       ],
       featured: true,
@@ -57,10 +56,9 @@ const PrecosPage = () => {
       plan: "enterprise",
       desc: "Escala e controle. Para franquias e redes de clínicas com múltiplas unidades.",
       features: [
-        "Usuários Ilimitados",
+        "Clínicas e usuários sem limite",
         "Gestão Multiclínicas (Filiais)",
-        "Visão de Rede (Dashboard Unificado)",
-        "API Dedicada",
+        "Tudo do plano Pro",
         "Treinamento para a Equipe",
         "Gestor de Contas Exclusivo"
       ],

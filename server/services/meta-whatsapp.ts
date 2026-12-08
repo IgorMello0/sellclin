@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { prisma } from '../prisma.js'
 import { verifyIntegrationState, assertIntegrationOwner } from './integration-state.js'
+import { canCompanyAccessModule } from './billing.js'
 import {
   clearMetaConnection,
   getWhatsAppConnection,
@@ -477,6 +478,9 @@ export function verifyMetaState(state: string): MetaStatePayload {
 export async function connectMetaWhatsappFromCode(code: string, state: string) {
   const payload = verifyMetaState(state)
   await assertIntegrationOwner(payload.companyId, payload.userId!)
+  if (!(await canCompanyAccessModule(payload.companyId, 'conversas')).hasAccess) {
+    throw new Error('O WhatsApp está disponível nos planos Pro e Enterprise.')
+  }
   const accessToken = await exchangeCodeForToken(code)
   const account = await resolveMetaWhatsappAccount(accessToken, payload.officialMode)
   const company = await prisma.empresa.findUnique({

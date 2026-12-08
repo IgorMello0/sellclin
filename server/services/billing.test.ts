@@ -5,6 +5,7 @@ import {
   buildActiveUsersForCompanyWhere,
   getBillingCycleFromAbacateFrequency,
   getEffectiveSubscriptionStatus,
+  planAllowsModule,
   verifyAbacateWebhookSignature,
 } from './billing.js'
 import { assertProductionSecurityConfig } from '../config/security.js'
@@ -47,6 +48,16 @@ describe('production security configuration', () => {
 })
 
 describe('billing entitlement status', () => {
+  it('allows Metas, Campanhas and WhatsApp only on Pro and Enterprise', () => {
+    for (const module of ['metas', 'campanhas', 'conversas']) {
+      assert.equal(planAllowsModule('start', module), false)
+      assert.equal(planAllowsModule('pro', module), true)
+      assert.equal(planAllowsModule('enterprise', module), true)
+    }
+    for (const module of ['dashboard', 'agendamentos', 'integrations']) {
+      assert.equal(planAllowsModule('start', module), true)
+    }
+  })
   it('expires trials using the trial deadline', () => {
     assert.equal(getEffectiveSubscriptionStatus({
       status: 'trialing',

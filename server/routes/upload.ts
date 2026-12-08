@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { Router } from 'express'
 import multer from 'multer'
-import { auth } from '../middleware/auth.js'
+import { auth, requireModule } from '../middleware/auth.js'
 import { createErrorResponse, createSuccessResponse } from '../utils/response.js'
 
 export const router = Router()
@@ -256,4 +256,4 @@ async function persistMedia(req: any, res: any) {
 router.post('/media', auth(), runMediaUpload, persistMedia)
 
 // Backward-compatible alias for clients deployed before the shared endpoint.
-router.post('/campaign-media', auth(), runMediaUpload, persistMedia)
+router.post('/campaign-media', auth(), requireModule('campanhas'), runMediaUpload, persistMedia)

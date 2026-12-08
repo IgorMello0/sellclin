@@ -120,7 +120,7 @@ interface Lead {
 const initialLeads: Lead[] = [];
 
 const SalesFunnel = () => {
-  const { professional } = useAuth();
+  const { professional, hasModuleAccess } = useAuth();
   const navigate = useNavigate();
   const allowAction = useActionPermission();
   const [activeFunnel, setActiveFunnel] = useState('prospecting');
@@ -1672,7 +1672,7 @@ const SalesFunnel = () => {
         onDragStart={handleDragStart}
         draggedCardId={draggedCardId}
         activeFunnel={activeFunnel}
-        onOpenWhatsApp={openWhatsApp}
+        onOpenWhatsApp={hasModuleAccess('conversas') ? openWhatsApp : undefined}
         onSubStatusChange={handleSubStatusChange}
         onScheduleAppointment={handleScheduleAppointment}
         onOpenProposal={(id) => {

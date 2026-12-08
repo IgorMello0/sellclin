@@ -18,6 +18,11 @@ export type AddonCode = typeof ADDON_CODES[number]
 
 export const OPERATIONAL_SUBSCRIPTION_STATUSES = new Set(['trialing', 'active'])
 export const ALWAYS_ALLOWED_MODULES = new Set(['dashboard'])
+const UPGRADED_PLAN_MODULES = new Set(['metas', 'campanhas', 'conversas'])
+
+export function planAllowsModule(planCode: string, moduleCode: string) {
+  return !UPGRADED_PLAN_MODULES.has(moduleCode) || planCode === 'pro' || planCode === 'enterprise'
+}
 
 export class SignupCheckoutConflict extends Error {
   status = 409
@@ -159,6 +164,7 @@ export async function getCompanyBillingStatus(companyId: number) {
   let effectiveStatus = getEffectiveSubscriptionStatus(subscription)
   let planCode = subscription.planCode
   let isInherited = false
+  let coveredBySharedPlan = false
 
   // Herda assinatura multi-clínicas do dono da empresa (Pro ou Enterprise)
   const company = await prisma.empresa.findUnique({
@@ -181,6 +187,7 @@ export async function getCompanyBillingStatus(companyId: number) {
       effectiveStatus = 'active'
       planCode = masterSub.planCode
       isInherited = true
+      coveredBySharedPlan = masterSub.companyId !== companyId
     }
   }
 
@@ -197,7 +204,7 @@ export async function getCompanyBillingStatus(companyId: number) {
     orderBy: { moduleId: 'asc' },
   })
 
-  const modules = planModules.map(({ module }) => ({
+  const modules = planModules.filter(({ module }) => planAllowsModule(planCode, module.code)).map(({ module }) => ({
     code: module.code,
     name: module.name,
     icon: module.icon,
@@ -205,6 +212,7 @@ export async function getCompanyBillingStatus(companyId: number) {
 
   return {
     planCode: planCode,
+    coveredBySharedPlan,
     status: effectiveStatus,
     trialEndsAt: subscription.trialEndsAt,
     currentPeriodEndsAt: subscription.currentPeriodEndsAt,
@@ -900,8 +908,8 @@ export async function createAddonCheckout(input: {
   const payload = {
     items: [{ id: productId, quantity }],
     externalId,
-    returnUrl: `${appUrl}/configuracoes?tab=planos&billing=addon-return`,
-    completionUrl: `${appUrl}/configuracoes?tab=planos&billing=addon-success`,
+    returnUrl: `${appUrl}/configuracoes?tab=perfil&billing=addon-return#assinatura`,
+    completionUrl: `${appUrl}/configuracoes?tab=perfil&billing=addon-success#assinatura`,
     methods: ['CARD'],
     metadata: {
       billingAddonId: String(addon.id),

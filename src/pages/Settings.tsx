@@ -24,11 +24,9 @@ import {
 import { 
   ChevronDown,
   ChevronUp,
-  AlertCircle,
   Settings as SettingsIcon,
   Building,
   Clock,
-  CreditCard,
   Lock,
   Monitor,
   Plus,
@@ -44,12 +42,11 @@ import CadenceSettingsView from './settings/CadenceSettingsView';
 import LeadStatusesSettingsView from './settings/LeadStatusesSettingsView';
 import LeadOriginsSettingsView from './settings/LeadOriginsSettingsView';
 import { LeadRoutingSettingsView } from './settings/LeadRoutingSettingsView';
-import { BillingSettingsView } from './settings/BillingSettingsView';
 import { SecuritySettingsView } from './settings/SecuritySettingsView';
 import DiscountSettingsView from './settings/DiscountSettingsView';
 
 import { useAuth } from '@/contexts/AuthContext';
-import { catalogsApi, usuariosApi, permissionsApi, empresasApi, rolesApi, modulesApi, billingApi, type BillingStatus, type BillingUsage } from '@/lib/api';
+import { catalogsApi, usuariosApi, permissionsApi, empresasApi, rolesApi, modulesApi, billingApi, type BillingUsage } from '@/lib/api';
 import { loadAllPages } from '@/lib/funnel';
 import { LeadTransfer } from '@/components/team/LeadTransfer';
 import { RoleHelp } from '@/components/team/RoleHelp';
@@ -1585,11 +1582,7 @@ const ClinicasView = () => {
   const [newClinica, setNewClinica] = useState({ name: '', domain: '', whatsapp: '' });
   const [isSavingClinica, setIsSavingClinica] = useState(false);
   const [billingUsage, setBillingUsage] = useState<BillingUsage | null>(null);
-  const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
   const [buyingClinicExtra, setBuyingClinicExtra] = useState(false);
-  const [openingPlanCheckout, setOpeningPlanCheckout] = useState(false);
-  const [changingPlan, setChangingPlan] = useState(false);
-  const [cancelingSubscription, setCancelingSubscription] = useState(false);
   
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editData, setEditData] = useState({ name: '', domain: '', whatsapp: '', openHour: '08:00', closeHour: '20:00' });
@@ -1628,19 +1621,9 @@ const ClinicasView = () => {
     }
   };
 
-  const loadBillingStatus = async () => {
-    try {
-      const res = await billingApi.getStatus();
-      if (res.success && res.data) setBillingStatus(res.data);
-    } catch (e) {
-      console.error('Erro ao carregar assinatura:', e);
-    }
-  };
-
   useEffect(() => {
     loadClinicas();
     loadBillingUsage();
-    loadBillingStatus();
   }, []);
 
   const handleBuyClinicExtra = async () => {
@@ -1660,62 +1643,6 @@ const ClinicasView = () => {
       toast({ title: 'Erro', description: e.message, variant: 'destructive' });
     } finally {
       setBuyingClinicExtra(false);
-    }
-  };
-
-  const handleOpenPlanCheckout = async () => {
-    if (!billingStatus) return;
-
-    setOpeningPlanCheckout(true);
-    try {
-      const res = await billingApi.createCheckout(billingStatus.planCode, billingStatus.billingCycle);
-      if (res.success && res.data?.checkoutUrl) {
-        window.location.href = res.data.checkoutUrl;
-        return;
-      }
-      throw new Error(res.error?.message || 'Nao foi possivel abrir o checkout do plano.');
-    } catch (e: any) {
-      toast({ title: 'Erro', description: e.message, variant: 'destructive' });
-    } finally {
-      setOpeningPlanCheckout(false);
-    }
-  };
-
-  const handleChangePlan = async (planCode: 'start' | 'pro', billingCycle: 'monthly' | 'yearly') => {
-    setChangingPlan(true);
-    try {
-      const res = await billingApi.changePlan(planCode, billingCycle);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Nao foi possivel alterar o plano.');
-      }
-      toast({
-        title: 'Alteracao agendada',
-        description: 'A troca será aplicada no próximo ciclo de cobrança.',
-      });
-      loadBillingStatus();
-    } catch (e: any) {
-      toast({ title: 'Erro', description: e.message, variant: 'destructive' });
-    } finally {
-      setChangingPlan(false);
-    }
-  };
-
-  const handleCancelSubscription = async () => {
-    setCancelingSubscription(true);
-    try {
-      const res = await billingApi.cancelSubscription();
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Nao foi possivel cancelar a assinatura.');
-      }
-      toast({
-        title: 'Assinatura cancelada',
-        description: 'O cancelamento foi aplicado agora e novas cobrancas nao serao geradas.',
-      });
-      loadBillingStatus();
-    } catch (e: any) {
-      toast({ title: 'Erro', description: e.message, variant: 'destructive' });
-    } finally {
-      setCancelingSubscription(false);
     }
   };
 
@@ -1784,34 +1711,6 @@ const ClinicasView = () => {
     }
   };
 
-  const planLabel = billingStatus?.planCode === 'pro'
-    ? 'Pro'
-    : billingStatus?.planCode === 'enterprise'
-      ? 'Enterprise'
-      : 'Start';
-  const cycleLabel = billingStatus?.billingCycle === 'yearly' ? 'anual' : 'mensal';
-  const subscriptionStatusLabel: Record<string, string> = {
-    trialing: 'Teste gratis',
-    active: 'Plano ativo',
-    expired: 'Teste encerrado',
-    payment_pending: 'Pagamento pendente',
-    canceled: 'Cancelado',
-  };
-  const isSubscriptionBlocked = billingStatus ? ['expired', 'payment_pending', 'canceled'].includes(billingStatus.status) : false;
-  const trialEndsAtLabel = billingStatus?.trialEndsAt
-    ? new Date(billingStatus.trialEndsAt).toLocaleDateString('pt-BR')
-    : null;
-  const targetPlanCode = billingStatus?.planCode === 'pro' ? 'start' : 'pro';
-  const targetPlanLabel = targetPlanCode === 'pro' ? 'Pro' : 'Start';
-  const targetBillingCycle = billingStatus?.billingCycle === 'yearly' ? 'monthly' : 'yearly';
-  const targetBillingCycleLabel = targetBillingCycle === 'yearly' ? 'anual' : 'mensal';
-  const pendingPlanLabel = billingStatus?.pendingPlanCode === 'pro'
-    ? 'Pro'
-    : billingStatus?.pendingPlanCode === 'start'
-      ? 'Start'
-      : null;
-  const pendingCycleLabel = billingStatus?.pendingBillingCycle === 'yearly' ? 'anual' : 'mensal';
-
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
       <div className="flex justify-between items-center bg-background border p-4 rounded-xl shadow-sm">
@@ -1834,84 +1733,6 @@ const ClinicasView = () => {
           </Button>
         )}
       </div>
-
-      {billingStatus && (
-        <Card className={isSubscriptionBlocked ? 'border-orange-300 bg-orange-50/70' : 'border-primary/15 bg-primary/5'}>
-          <CardContent className="pt-5">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex items-start gap-3">
-                <div className={`rounded-xl p-2 ${isSubscriptionBlocked ? 'bg-orange-100 text-orange-700' : 'bg-primary/10 text-primary'}`}>
-                  {isSubscriptionBlocked ? <AlertCircle className="h-5 w-5" /> : <CreditCard className="h-5 w-5" />}
-                </div>
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="font-bold text-foreground">Plano {planLabel}</h4>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${isSubscriptionBlocked ? 'bg-orange-200 text-orange-900' : 'bg-primary text-primary-foreground'}`}>
-                      {subscriptionStatusLabel[billingStatus.status] || billingStatus.status}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    Ciclo {cycleLabel}
-                    {billingStatus.status === 'trialing' && ` - teste termina em ${trialEndsAtLabel || 'breve'}`}
-                  </p>
-                  {billingStatus.status === 'trialing' ? (
-                    <p className="text-sm font-medium text-orange-800">
-                      Faltam {Math.max(0, billingStatus.daysRemaining)} dia{billingStatus.daysRemaining === 1 ? '' : 's'}. Depois do teste, o login continua, mas os módulos operacionais ficam bloqueados até ativar o plano.
-                    </p>
-                  ) : billingStatus.planChangeStatus === 'PENDING' && pendingPlanLabel ? (
-                    <p className="text-sm font-medium text-blue-700">
-                      Alteracao agendada para Plano {pendingPlanLabel} {pendingCycleLabel}. A troca entra no proximo ciclo de cobranca.
-                    </p>
-                  ) : isSubscriptionBlocked ? (
-                    <p className="text-sm font-medium text-orange-900">
-                      Esta clínica está sem assinatura ativa. Ative o plano para liberar os módulos operacionais novamente.
-                    </p>
-                  ) : (
-                    <p className="text-sm font-medium text-emerald-700">
-                      Assinatura ativa. Os módulos do plano continuam liberados conforme as permissões internas da equipe.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {billingStatus.status !== 'active' ? (
-                <Button onClick={handleOpenPlanCheckout} disabled={openingPlanCheckout} className="w-full lg:w-auto">
-                  <CreditCard className="h-4 w-4 mr-2" />
-                  {openingPlanCheckout ? 'Abrindo...' : 'Ativar plano'}
-                </Button>
-              ) : (
-                <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
-                  {billingStatus.planCode !== 'enterprise' && (
-                    <>
-                      <Button
-                        variant="outline"
-                        onClick={() => handleChangePlan(targetPlanCode, billingStatus.billingCycle)}
-                        disabled={changingPlan || cancelingSubscription}
-                      >
-                        {changingPlan ? 'Agendando...' : `Trocar para ${targetPlanLabel}`}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => handleChangePlan(billingStatus.planCode as 'start' | 'pro', targetBillingCycle)}
-                        disabled={changingPlan || cancelingSubscription}
-                      >
-                        {changingPlan ? 'Agendando...' : `Trocar para ${targetBillingCycleLabel}`}
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    variant="destructive"
-                    onClick={handleCancelSubscription}
-                    disabled={changingPlan || cancelingSubscription || !billingStatus.abacateSubscriptionId}
-                  >
-                    {cancelingSubscription ? 'Cancelando...' : 'Cancelar assinatura'}
-                  </Button>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {isAdding && (
         <Card className="border-primary/20 bg-primary/5 animate-in slide-in-from-top-2">
@@ -2071,14 +1892,12 @@ const ViewsMap: Record<string, React.FC<any>> = {
   lead_statuses: LeadStatusesSettingsView,
   lead_origins: LeadOriginsSettingsView,
   lead_routing: LeadRoutingSettingsView,
-  billing: BillingSettingsView,
   discount: DiscountSettingsView,
 };
 
 const tabSlugs: Record<string, string> = {
   atendimento: 'atendimento',
   profile: 'perfil',
-  billing: 'planos',
   security: 'seguranca',
   notifications: 'notificacoes',
   business: 'clinica',
@@ -2101,13 +1920,14 @@ const Settings = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [selectedKey, setSelectedKey] = useState('profile');
-  const { professional: authUser, hasPermission } = useAuth();
+  const { professional: authUser, hasPermission, hasModuleAccess } = useAuth();
   const isOwner = localStorage.getItem('userType') === 'professional';
 
 
   const canManageTeam = hasPermission('administracao_clinica', 'gerenciarEquipe');
   const canManageServices = hasPermission('administracao_clinica', 'gerenciarServicos');
   const canManageCadences = hasPermission('administracao_clinica', 'gerenciarCadencias');
+  const canUseWhatsApp = hasModuleAccess('conversas');
   const delegated = { team: canManageTeam, services: canManageServices, cadence: canManageCadences };
 
   const settingsSections: SettingsSection[] = [
@@ -2115,7 +1935,6 @@ const Settings = () => {
       title: 'Conta',
       items: [
         { key: 'profile', name: 'Perfil', description: 'Dados pessoais e foto do usuario', icon: 'person' },
-        { key: 'billing', name: 'Planos e Cobrança', description: 'Gerencie sua assinatura e pagamentos', icon: 'credit_card', ownerOnly: true },
         { key: 'security', name: 'Seguranca', description: 'Senha e acesso da conta', icon: 'lock' },
         { key: 'notifications', name: 'Notificacoes', description: 'Alertas e preferencias', icon: 'notifications' },
       ],
@@ -2146,7 +1965,8 @@ const Settings = () => {
   ];
 
   const visibleSections = settingsSections
-    .map(section => ({ ...section, items: section.items.filter(item => !item.ownerOnly || isOwner || delegated[item.key as keyof typeof delegated]) }))
+    .map(section => ({ ...section, items: section.items.filter(item =>
+      (item.key !== 'atendimento' || canUseWhatsApp) && (!item.ownerOnly || isOwner || delegated[item.key as keyof typeof delegated])) }))
     .filter(section => section.items.length > 0);
 
   const allItems = visibleSections.flatMap(section => section.items);
@@ -2156,6 +1976,12 @@ const Settings = () => {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const requestedSlug = params.get('tab') || params.get('view');
+    if (requestedSlug === 'planos' || requestedSlug === 'billing') {
+      params.set('tab', 'perfil');
+      params.delete('view');
+      navigate(location.pathname + '?' + params.toString() + '#assinatura', { replace: true });
+      return;
+    }
     const requestedTab = requestedSlug ? (tabKeysBySlug[requestedSlug] || requestedSlug) : null;
     if (requestedTab && allItems.some(item => item.key === requestedTab)) {
       setSelectedKey(requestedTab);
@@ -2168,7 +1994,7 @@ const Settings = () => {
     } else {
       setSelectedKey('profile');
     }
-  }, [isOwner, canManageTeam, canManageServices, canManageCadences, location.pathname, location.search, navigate]);
+  }, [isOwner, canManageTeam, canManageServices, canManageCadences, canUseWhatsApp, location.pathname, location.search, navigate]);
 
   const handleSelect = (item: SettingsItem) => {
     setSelectedKey(item.key);

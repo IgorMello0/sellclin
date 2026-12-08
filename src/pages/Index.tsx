@@ -673,7 +673,7 @@ const Index = () => {
                 priceAnnual: "147",
                 savings: "600",
                 plan: "start",
-                features: ["Até 5 Usuários", "Dashboard (Básico)", "Agenda Inteligente", "Gestão de Clientes e Leads", "Funil Comercial (Kanban)", "Gestão de Tarefas"],
+                features: ["1 clínica e até 5 usuários", "Dashboard comercial", "Agenda Inteligente", "Gestão de Clientes e Leads", "Funil Comercial (Kanban)", "Gestão de Tarefas"],
                 featured: false
               },
               {
@@ -682,7 +682,7 @@ const Index = () => {
                 priceAnnual: "247",
                 savings: "600",
                 plan: "pro",
-                features: ["Até 10 Usuários", "Integrações (WhatsApp Oficial)", "Campanhas & Disparos", "Engenharia de Metas", "Dashboard de Conversão", "Tudo do plano Start"],
+                features: ["Até 3 clínicas e 10 usuários por clínica", "WhatsApp Oficial", "Campanhas & Disparos", "Engenharia de Metas", "Tudo do plano Start"],
                 featured: true
               },
               {
@@ -691,7 +691,7 @@ const Index = () => {
                 priceAnnual: "397",
                 savings: "1.200",
                 plan: "enterprise",
-                features: ["Usuários Ilimitados", "Gestão Multiclínicas (Filiais)", "Visão de Rede (Dashboard Unificado)", "API Dedicada", "Treinamento para a Equipe", "Gestor de Contas Exclusivo"],
+                features: ["Clínicas e usuários sem limite", "Gestão Multiclínicas (Filiais)", "Tudo do plano Pro", "Treinamento para a Equipe", "Gestor de Contas Exclusivo"],
                 featured: false
               }
             ].map((p, i) => (

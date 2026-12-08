@@ -9,6 +9,7 @@ import { getApprovedWhatsAppTemplate } from '../services/whatsapp-templates.js'
 import { processOutgoingMessage } from '../services/whatsapp-integration.js'
 import crypto from 'node:crypto'
 import { getJwtSecret } from '../config/security.js'
+import { canCompanyAccessModule } from '../services/billing.js'
 
 export const router = Router()
 
@@ -1694,6 +1695,9 @@ async function sendWhatsAppMessage(
 }
 
 export async function processCampaignSend(campaignId: number, recipients: any[], config: WhatsAppConfig) {
+  // Recheck existing queue entries so a downgrade also stops automatic resumption.
+  if (!(await canCompanyAccessModule(config.companyId, 'campanhas')).hasAccess) return
+
   let sentCount = await prisma.campaignRecipient.count({
     where: { campaignId, status: { in: ['sent', 'delivered', 'read'] } },
   })

@@ -13,13 +13,15 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { professionalsApi, uploadApi, getImageUrl } from '@/lib/api';
+import { BillingSettingsView } from './settings/BillingSettingsView';
 
 const Profile = ({ embedded = false }: { embedded?: boolean }) => {
-  const { professional, updateProfileData } = useAuth();
+  const { professional, updateProfileData, loadPermissions } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -36,6 +38,10 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    if (!loading && hash === '#assinatura') document.getElementById('assinatura')?.scrollIntoView?.();
+  }, [loading, hash]);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -418,15 +424,6 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
                   </p>
                 </div>
               </div>
-              <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-100 min-w-0">
-                <span className="material-symbols-outlined text-secondary text-[20px] mt-0.5 shrink-0">workspace_premium</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Plano Contratado</p>
-                  <p className="text-sm font-semibold text-primary mt-0.5">
-                    {professional?.role === 'admin' ? 'Plano Developer' : 'SellClin Pro'}
-                  </p>
-                </div>
-              </div>
             </CardContent>
           </Card>
         </div>
@@ -512,6 +509,8 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
               </div>
             </CardContent>
           </Card>
+
+          {professional?.companyId && <BillingSettingsView key={professional.companyId} clinicName={professional.companyName} refreshPermissions={loadPermissions} />}
 
           {/* Security & Privacy */}
           <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-3xl overflow-hidden hover-card">

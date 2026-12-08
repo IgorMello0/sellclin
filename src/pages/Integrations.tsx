@@ -190,10 +190,11 @@ const emptyMetaForm: MetaForm = {
 };
 
 const Integrations = () => {
-  const { professional } = useAuth();
+  const { professional, hasModuleAccess, permissionsLoaded } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const canManageIntegrations = professional?.role === 'admin' || professional?.role === 'profissional';
+  const canUseWhatsApp = hasModuleAccess('conversas');
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationKey | null>(null);
   const [workingKey, setWorkingKey] = useState<IntegrationKey | 'meta-webhook-repair' | 'meta-save' | 'meta-disconnect' | 'uazapi-qr' | 'uazapi-pair' | 'uazapi-disconnect' | 'google-resync' | 'google-disconnect' | null>(null);
   const [metaStatus, setMetaStatus] = useState<MetaStatus | null>(null);
@@ -204,7 +205,8 @@ const Integrations = () => {
   const [uazapiPolling, setUazapiPolling] = useState(false);
   const [uazapiMethod, setUazapiMethod] = useState<'qr' | 'pairing'>('qr');
   const [showToken, setShowToken] = useState(false);
-  const selectedOption = integrationOptions.find((option) => option.id === selectedIntegration);
+  const selectedOption = integrationOptions.find(option =>
+    option.id === selectedIntegration && (!option.id.startsWith('whatsapp') || canUseWhatsApp));
 
   const loadMetaStatus = async () => {
     const response = await whatsappMetaApi.status();
@@ -243,7 +245,7 @@ const Integrations = () => {
   };
 
   useEffect(() => {
-    if (!canManageIntegrations) return;
+    if (!canManageIntegrations || !permissionsLoaded) return;
 
     const params = new URLSearchParams(window.location.search);
     const channel = params.get('channel');
@@ -256,11 +258,13 @@ const Integrations = () => {
       'google-calendar': 'googleCalendar',
     };
 
-    if (channel && channelMap[channel]) {
+    if (channel && channelMap[channel] && (!channelMap[channel].startsWith('whatsapp') || canUseWhatsApp)) {
       setSelectedIntegration(channelMap[channel]);
     }
 
-    Promise.allSettled([loadMetaStatus(), loadUazapiStatus(), loadGoogleCalendarStatus()]).then((results) => {
+    const requests = [loadGoogleCalendarStatus()];
+    if (canUseWhatsApp) requests.push(loadMetaStatus(), loadUazapiStatus());
+    Promise.allSettled(requests).then((results) => {
       const failed = results.find((result) => result.status === 'rejected');
       if (failed?.status === 'rejected') {
         toast({ title: 'Erro ao carregar integracoes', description: failed.reason?.message, variant: 'destructive' });
@@ -273,10 +277,10 @@ const Integrations = () => {
         toast({ title: 'Google Calendar nao conectado', description: 'A autorizacao nao foi concluida. Tente novamente.', variant: 'destructive' });
       }
     });
-  }, [canManageIntegrations]);
+  }, [canManageIntegrations, permissionsLoaded, canUseWhatsApp]);
 
   useEffect(() => {
-    if (!uazapiPolling) return;
+    if (!uazapiPolling || !canUseWhatsApp) return;
 
     let cancelled = false;
     let attempts = 0;
@@ -301,7 +305,7 @@ const Integrations = () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [uazapiPolling]);
+  }, [uazapiPolling, canUseWhatsApp]);
 
   const copyText = async (value?: string | null, label = 'Texto') => {
     if (!value) return;
@@ -564,16 +568,16 @@ const Integrations = () => {
               Conecte os canais usados pela clínica e acompanhe cada configuração separadamente.
             </p>
           </div>
-          <Button variant="outline" onClick={() => navigate('/conversas')} className="w-full sm:w-auto">
+          {canUseWhatsApp && <Button variant="outline" onClick={() => navigate('/conversas')} className="w-full sm:w-auto">
             <MessagesSquare size={16} className="mr-2" />
             Abrir conversas
-          </Button>
+          </Button>}
         </div>
 
         <div className="mt-6 min-w-0">
       {!selectedOption && (
         <div className="space-y-7">
-          <section>
+          {canUseWhatsApp && <section>
             <div className="mb-3 flex items-center gap-2">
               <MessageCircle size={18} className="text-emerald-600" />
               <div>
@@ -584,7 +588,7 @@ const Integrations = () => {
             <div className="grid gap-3 md:grid-cols-2">
               {integrationOptions.filter((option) => option.id.startsWith('whatsapp')).map(renderIntegrationCard)}
             </div>
-          </section>
+          </section>}
 
           <section>
             <div className="mb-3 flex items-center gap-2">

@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client'
-import { ensureCompanySubscription } from '../services/billing.js'
+import { ensureCompanySubscription, planAllowsModule } from '../services/billing.js'
 import { ensureDefaultRoles } from './default-roles.js'
 
 type PrismaExecutor = PrismaClient | Prisma.TransactionClient
@@ -95,13 +95,13 @@ export const DEFAULT_PLANS = [
   {
     code: 'start',
     name: 'Start',
-    description: 'Plano inicial com todos os modulos operacionais atuais',
+    description: 'Plano para a operação da clínica',
     priceCents: null,
   },
   {
     code: 'pro',
     name: 'Pro',
-    description: 'Plano completo com Start e modulos premium futuros',
+    description: 'Plano Start com Metas e Campanhas',
     priceCents: null,
   },
   {
@@ -156,11 +156,12 @@ export async function ensureDefaultPlans(prisma: PrismaExecutor) {
       isActive: true,
       code: { in: DEFAULT_MODULES.map((module) => module.code) },
     },
-    select: { id: true },
+    select: { id: true, code: true },
   })
 
   for (const planCode of ['start', 'pro', 'enterprise']) {
     for (const module of currentModules) {
+      if (!planAllowsModule(planCode, module.code)) continue
       await prisma.planModule.upsert({
         where: {
           planCode_moduleId: {

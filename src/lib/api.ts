@@ -48,6 +48,8 @@ export interface ModulePermission {
 
 export interface BillingStatus {
   planCode: string
+  coveredBySharedPlan?: boolean
+  canManageBilling?: boolean
   billingCycle: 'monthly' | 'yearly'
   status: string
   trialEndsAt: string

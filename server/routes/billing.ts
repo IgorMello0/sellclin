@@ -73,7 +73,7 @@ router.get('/status', auth(), requireCompany, async (req, res) => {
   try {
     const companyId = req.user!.companyId!
     const status = await getCompanyBillingStatus(companyId)
-    return res.json(createSuccessResponse(status))
+    return res.json(createSuccessResponse({ ...status, canManageBilling: req.user!.isCompanyOwner === true && !status.coveredBySharedPlan }))
   } catch (error: any) {
     console.error('[Billing] Erro ao buscar status:', error)
     return res.status(500).json(createErrorResponse(error.message || 'Erro ao buscar assinatura', 500))

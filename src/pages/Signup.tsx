@@ -185,7 +185,7 @@ const Signup = () => {
                       </div>
                       <div>
                         <div className="text-xs font-black text-white">WhatsApp Oficial dentro do CRM</div>
-                        <div className="text-[9px] font-bold text-orange-300 uppercase tracking-wider">API Oficial da Meta + coexistência</div>
+                        <div className="text-[9px] font-bold text-orange-300 uppercase tracking-wider">Nos planos Pro e Enterprise</div>
                       </div>
                     </div>
                     <div className="grid gap-3">

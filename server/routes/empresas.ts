@@ -2,10 +2,10 @@ import { integrationHttpClient } from '../services/integration-http.js'
 import { companyProfileSelect, getCompanyProfile } from '../services/company-profile.js'
 import { Router } from 'express'
 import { prisma } from '../prisma.js'
-import { auth, requireCompanyAccess, requireCompanyOwner } from '../middleware/auth.js'
+import { auth, requireCompanyAccess, requireCompanyOwner, requireModule } from '../middleware/auth.js'
 import { createErrorResponse, createSuccessResponse, parsePagination } from '../utils/response.js'
 import { ensureCompanyDefaults } from '../bootstrap/defaults.js'
-import { assertCanCreateClinic, BillingLimitError } from '../services/billing.js'
+import { assertCanCreateClinic, BillingLimitError, canCompanyAccessModule } from '../services/billing.js'
 import {
   diagnoseCentralEvolution,
   disconnectCentralWhatsapp,
@@ -67,7 +67,7 @@ router.get('/my-company', auth(), async (req, res) => {
   }
 })
 
-router.get('/my-company/whatsapp/status', auth(), async (req, res) => {
+router.get('/my-company/whatsapp/status', auth(), requireModule('conversas'), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
     if (!companyId) return res.status(404).json(createErrorResponse('Empresa nao encontrada', 404))
@@ -80,7 +80,7 @@ router.get('/my-company/whatsapp/status', auth(), async (req, res) => {
   }
 })
 
-router.post('/my-company/whatsapp/connect/start', auth(), requireCompanyOwner(), async (req, res) => {
+router.post('/my-company/whatsapp/connect/start', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
     if (!companyId) return res.status(404).json(createErrorResponse('Empresa nao encontrada', 404))
@@ -93,7 +93,7 @@ router.post('/my-company/whatsapp/connect/start', auth(), requireCompanyOwner(),
   }
 })
 
-router.post('/my-company/whatsapp/connect/pairing-code', auth(), requireCompanyOwner(), async (req, res) => {
+router.post('/my-company/whatsapp/connect/pairing-code', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
     if (!companyId) return res.status(404).json(createErrorResponse('Empresa nao encontrada', 404))
@@ -106,7 +106,7 @@ router.post('/my-company/whatsapp/connect/pairing-code', auth(), requireCompanyO
   }
 })
 
-router.post('/my-company/whatsapp/webhook/setup', auth(), requireCompanyOwner(), async (req, res) => {
+router.post('/my-company/whatsapp/webhook/setup', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
     if (!companyId) return res.status(404).json(createErrorResponse('Empresa nao encontrada', 404))
@@ -134,7 +134,7 @@ router.post('/my-company/whatsapp/webhook/setup', auth(), requireCompanyOwner(),
   }
 })
 
-router.get('/my-company/whatsapp/diagnostics', auth(), requireCompanyOwner(), async (req, res) => {
+router.get('/my-company/whatsapp/diagnostics', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
     if (!companyId) return res.status(404).json(createErrorResponse('Empresa nao encontrada', 404))
@@ -147,7 +147,7 @@ router.get('/my-company/whatsapp/diagnostics', auth(), requireCompanyOwner(), as
   }
 })
 
-router.post('/my-company/whatsapp/disconnect', auth(), requireCompanyOwner(), async (req, res) => {
+router.post('/my-company/whatsapp/disconnect', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
     if (!companyId) return res.status(404).json(createErrorResponse('Empresa nao encontrada', 404))
@@ -160,7 +160,7 @@ router.post('/my-company/whatsapp/disconnect', auth(), requireCompanyOwner(), as
   }
 })
 
-router.post('/my-company/whatsapp/restart', auth(), requireCompanyOwner(), async (req, res) => {
+router.post('/my-company/whatsapp/restart', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
     if (!companyId) return res.status(404).json(createErrorResponse('Empresa nao encontrada', 404))
@@ -174,7 +174,7 @@ router.post('/my-company/whatsapp/restart', auth(), requireCompanyOwner(), async
 })
 
 // Obter status do WhatsApp e QR Code da Evolution API (legado)
-router.get('/my-company/whatsapp/legacy-status', auth(), requireCompanyOwner(), async (req, res) => {
+router.get('/my-company/whatsapp/legacy-status', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)
 
@@ -256,7 +256,7 @@ router.get('/my-company/whatsapp/legacy-status', auth(), requireCompanyOwner(), 
 })
 
 // Desconectar/Logout do WhatsApp na Evolution API (legado)
-router.post('/my-company/whatsapp/legacy-disconnect', auth(), requireCompanyOwner(), async (req, res) => {
+router.post('/my-company/whatsapp/legacy-disconnect', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     let companyId: number | undefined
 
@@ -302,7 +302,7 @@ router.post('/my-company/whatsapp/legacy-disconnect', auth(), requireCompanyOwne
 })
 
 // Reiniciar Instância do WhatsApp na Evolution API
-router.post('/my-company/whatsapp/legacy-restart', auth(), requireCompanyOwner(), async (req, res) => {
+router.post('/my-company/whatsapp/legacy-restart', auth(), requireModule('conversas'), requireCompanyOwner(), async (req, res) => {
   try {
     let companyId: number | undefined
 
@@ -501,6 +501,13 @@ router.put('/:id', auth(), requireCompanyOwner('id'), async (req, res) => {
     if (!currentCompany) return res.status(404).json(createErrorResponse('Clinica nao encontrada', 404))
     if (isActive === true && !currentCompany.isActive) {
       await assertCanCreateClinic(req.user!.id)
+    }
+
+    const hasIntegrationChanges = [apiKey, whatsappProvider, evolutionMode, evolutionApiUrl, evolutionInstance,
+      metaToken, metaPhoneNumberId, metaWabaId, metaBusinessId, metaPhoneDisplayNumber, metaWebhookVerifyToken,
+      metaTwoStepPin, metaConnectionStatus].some(value => value !== undefined)
+    if (hasIntegrationChanges && !(await canCompanyAccessModule(id, 'conversas')).hasAccess) {
+      return res.status(403).json(createErrorResponse('O WhatsApp está disponível nos planos Pro e Enterprise.', 403))
     }
 
     const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/

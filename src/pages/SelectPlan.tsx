@@ -120,7 +120,7 @@ const SelectPlan = () => {
       yearly: 1970,
       desc: "Ideal para consultórios individuais e clínicas em início de escala comercial.",
       features: [
-        "Até 5 usuários ativos",
+        "1 clínica e até 5 usuários",
         "Gestão avançada de Leads",
         "Funil de Vendas Kanban",
         "Agenda Inteligente",
@@ -139,13 +139,11 @@ const SelectPlan = () => {
       yearly: 2970,
       desc: "O plano definitivo para clínicas que buscam crescimento agressivo.",
       features: [
-        "Até 10 usuários por clínica",
-        "Integração oficial de WhatsApp AI",
-        "Múltiplos Funis de vendas",
+        "Até 3 clínicas e 10 usuários por clínica",
+        "WhatsApp Oficial",
+        "Campanhas e disparos",
         "Engenharia de Metas Reversas",
-        "Dashboard de Performance em tempo real",
-        "Treinamento VIP de Equipe",
-        "Relatórios Customizados e avançados"
+        "Tudo do plano Start"
       ],
       glow: "shadow-[0_30px_70px_-15px_rgba(249,115,22,0.18)] hover:shadow-[0_30px_70px_-10px_rgba(249,115,22,0.25)]",
       borderColor: "border-[#F97316] ring-2 ring-[#F97316]/10",
@@ -159,12 +157,11 @@ const SelectPlan = () => {
       yearly: 4970,
       desc: "Soluções personalizadas para redes de clínicas e operações de alta escala.",
       features: [
-        "Módulos Multiclínicas integrados",
-        "API Dedicada de integração",
-        "Gestor de Contas Exclusivo VIP",
-        "SLA de Suporte prioritário",
-        "Backup em tempo real blindado",
-        "White-label parcial da plataforma"
+        "Clínicas e usuários sem limite",
+        "Gestão multiclínicas",
+        "Tudo do plano Pro",
+        "Treinamento para a equipe",
+        "Gestor de contas exclusivo"
       ],
       glow: "hover:shadow-[0_20px_50px_rgba(15,23,42,0.08)]",
       borderColor: "border-slate-800",
