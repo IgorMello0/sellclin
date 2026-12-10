@@ -200,13 +200,14 @@ export const InteractiveAppBrowser = () => {
   const hours = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
 
   return (
-    <section className="bg-white py-8 sm:py-12">
+    <section className="py-24 bg-white relative">
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
         
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto mb-16">
-          <h2 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Veja o SellClin por dentro</h2>
-          <p className="mt-2 text-sm text-slate-500">Demonstração com dados fictícios</p>
+          <span className="text-[#F97316] font-black text-xs uppercase tracking-[0.3em] mb-4 block">A Plataforma</span>
+          <h2 className="text-4xl md:text-5xl font-black text-slate-900 mb-6 tracking-tight">Tudo que sua clínica precisa. <br/>Sem a complexidade.</h2>
+          <p className="text-lg text-slate-500 font-medium">Navegue pelas funcionalidades e veja como simplificamos o controle comercial e operacional da sua clínica.</p>
         </div>
 
         {/* App Browser Wrapper */}
@@ -241,6 +242,27 @@ export const InteractiveAppBrowser = () => {
               </nav>
             </div>
 
+            <div className="mt-auto p-6 hidden md:block">
+              <div className="bg-slate-50 rounded-xl p-4 border border-slate-100">
+                <div className="text-xs font-bold text-slate-700 mb-1">Como no CRM real</div>
+                <div className="text-[10px] text-slate-500 mb-3">Esta interface simula exatamente as telas operacionais do SellClin.</div>
+                
+                {/* Navigation links for marketing pages */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-200/60 mb-3">
+                  <Link to="/funcionalidades/funil" className="text-[10px] font-bold text-slate-500 hover:text-blue-600 flex items-center gap-1 transition-colors">
+                    Ver detalhes do Funil <ArrowRight size={10} />
+                  </Link>
+                  <Link to="/funcionalidades/agenda" className="text-[10px] font-bold text-slate-500 hover:text-blue-600 flex items-center gap-1 transition-colors">
+                    Ver detalhes da Agenda <ArrowRight size={10} />
+                  </Link>
+                  <Link to="/funcionalidades/metas" className="text-[10px] font-bold text-slate-500 hover:text-blue-600 flex items-center gap-1 transition-colors">
+                    Ver detalhes de Metas <ArrowRight size={10} />
+                  </Link>
+                </div>
+
+                <div className="text-[10px] font-black uppercase text-blue-600 flex items-center gap-1">Acesso Comercial Ativo</div>
+              </div>
+            </div>
           </div>
 
           {/* Right Main Content Area */}
@@ -255,6 +277,14 @@ export const InteractiveAppBrowser = () => {
                   <div>
                     <h3 className="text-xl font-black text-slate-800">Dashboard Comercial</h3>
                     <p className="text-xs text-slate-400 font-medium">Centro de controle e métricas de conversão da clínica.</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Link to="/cadastro" className="text-xs font-black text-blue-600 hover:text-blue-700 flex items-center gap-1 hover:underline">
+                      Criar Conta Grátis <ArrowRight size={12} />
+                    </Link>
+                    <span className="text-[10px] font-black uppercase text-emerald-600 bg-emerald-50 border border-emerald-100 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Sincronizado ao Vivo
+                    </span>
                   </div>
                 </div>
 
