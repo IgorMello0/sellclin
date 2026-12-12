@@ -76,13 +76,18 @@ const menuItems = [
   },
 ];
 
+const TABLET_SIDEBAR_QUERY = '(min-width: 720px) and (max-width: 1279px)';
+
 export function AppSidebar() {
   const { professional, logout, hasModuleAccess, hasPermission, permissionsLoaded, switchCompany } = useAuth();
-  const { isMobileSidebarOpen, setMobileSidebarOpen, isSidebarCollapsed, setSidebarCollapsed } = useLayout();
+  const { isMobileSidebarOpen, setMobileSidebarOpen, isSidebarCollapsed: desktopCollapsed, setSidebarCollapsed } = useLayout();
   const navigate = useNavigate();
   const location = useLocation();
+  const [isTablet, setIsTablet] = useState(() => window.matchMedia(TABLET_SIDEBAR_QUERY).matches);
+  const [tabletExpanded, setTabletExpanded] = useState(false);
   const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const isSidebarCollapsed = isTablet ? !tabletExpanded : desktopCollapsed;
 
   const filteredMenuItems = menuItems.filter((item) => {
     if ((item as any).ownerOnly && !['admin', 'profissional'].includes(String(professional?.role))) {
@@ -118,14 +123,22 @@ export function AppSidebar() {
   }, [location.pathname, setMobileSidebarOpen]);
 
   useEffect(() => {
+    const tablet = window.matchMedia(TABLET_SIDEBAR_QUERY);
+    const update = () => setIsTablet(tablet.matches);
+    update();
+    tablet.addEventListener('change', update);
+    return () => tablet.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
     if (!isMobileSidebarOpen) return;
-    const desktop = window.matchMedia('(min-width: 1280px)');
-    const closeOnDesktop = () => { if (desktop.matches) setMobileSidebarOpen(false); };
+    const fixedSidebar = window.matchMedia('(min-width: 720px)');
+    const closeDrawerOnResize = () => { if (fixedSidebar.matches) setMobileSidebarOpen(false); };
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMobileSidebarOpen(false); };
-    desktop.addEventListener('change', closeOnDesktop);
+    fixedSidebar.addEventListener('change', closeDrawerOnResize);
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      desktop.removeEventListener('change', closeOnDesktop);
+      fixedSidebar.removeEventListener('change', closeDrawerOnResize);
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [isMobileSidebarOpen, setMobileSidebarOpen]);
@@ -186,10 +199,12 @@ export function AppSidebar() {
             </Link>
           )}
 
-          <button 
-            onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
+          <button
+            type="button"
+            onClick={() => isTablet ? setTabletExpanded(isSidebarCollapsed) : setSidebarCollapsed(!isSidebarCollapsed)}
             className="app-sidebar-collapse items-center justify-center w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-all"
             title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
+            aria-label={isSidebarCollapsed ? "Expandir menu" : "Recolher menu"}
           >
             <span className="material-symbols-outlined text-[22px]">
               {isSidebarCollapsed ? 'left_panel_open' : 'left_panel_close'}
@@ -295,6 +310,8 @@ export function AppSidebar() {
               <Link
                 key={item.title}
                 to={item.url}
+                aria-label={item.title}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => setMobileSidebarOpen(false)}
                 className={cn(
                   "flex items-center transition-all duration-300 ease-in-out rounded-xl overflow-hidden group/item h-10",
