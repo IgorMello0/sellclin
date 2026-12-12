@@ -494,11 +494,11 @@ export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, all
   return (
     <>
       <Dialog open={isOpen} onOpenChange={onClose}>
-        <DialogContent className="sm:max-w-6xl max-h-[95vh] sm:h-[90vh] overflow-hidden rounded-none sm:rounded-[2rem] border-0 sm:border sm:border-slate-100 bg-slate-50 p-0 flex flex-col lg:flex-row w-full shadow-2xl">
+        <DialogContent role="dialog" aria-modal="true" aria-label="Perfil do lead" className="flex h-full w-full flex-col gap-0 overflow-hidden rounded-none border-0 bg-slate-50 p-0 shadow-2xl sm:h-[90vh] sm:w-[calc(100%_-_2rem)] sm:max-w-6xl sm:rounded-[2rem] sm:border sm:border-slate-100 sm:p-0 sm:supports-[height:100dvh]:h-[90dvh]">
           {selectedLead && (
-            <>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain xl:flex-row xl:overflow-hidden">
               {/* Left Sidebar */}
-              <div className="w-full lg:w-[400px] shrink-0 h-auto lg:h-full overflow-y-auto custom-scrollbar bg-white lg:border-r border-b lg:border-b-0 border-slate-100 flex flex-col p-6 sm:p-8 z-20 relative">
+              <div className="relative z-20 flex w-full shrink-0 flex-col border-b border-slate-100 bg-white p-6 sm:p-8 xl:w-[400px] xl:overflow-y-auto xl:overscroll-y-contain xl:border-r xl:border-b-0 custom-scrollbar">
                 <Button 
                   variant="ghost" 
                   size="icon"
@@ -881,8 +881,8 @@ export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, all
               </div>
 
                 {/* Right Side: Main Area (Tabs + Timeline) */}
-                <div className="flex-1 bg-slate-50/50 flex flex-col min-w-0 h-full relative overflow-hidden">
-                  <div className="flex flex-col h-full">
+                <div className="relative flex min-w-0 flex-col bg-slate-50/50 xl:min-h-0 xl:flex-1 xl:overflow-hidden">
+                  <div className="flex flex-col xl:min-h-0 xl:flex-1">
                     {/* Activity Top Action */}
                     <div className="p-4 sm:p-8 border-b border-slate-100 bg-white/50 space-y-3 sm:space-y-4">
                       <div className="flex items-center justify-between">
@@ -960,10 +960,10 @@ export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, all
                     </div>
 
                     {/* Scrollable Timeline / Proposals */}
-                    <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
+                    <div className="flex flex-col xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:overscroll-y-contain custom-scrollbar">
                       <Tabs value={activeDetailsTab} onValueChange={setActiveDetailsTab} className="w-full flex-1 flex flex-col">
-                        <div className="px-6 sm:px-8 border-b border-slate-200 bg-white shrink-0 z-20 sticky top-0 flex items-center h-16 shadow-sm">
-                          <TabsList className="bg-transparent border-0 h-full p-0 gap-8 w-full justify-start">
+                        <div className="sticky top-0 z-20 flex h-16 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-4 shadow-sm sm:px-8">
+                          <TabsList className="h-full min-w-max justify-start gap-4 border-0 bg-transparent p-0 sm:gap-8">
                             <TabsTrigger 
                               value="activities" 
                               className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-primary data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none h-full px-0 text-xs font-bold uppercase tracking-widest text-slate-400 gap-2"
@@ -1381,7 +1381,7 @@ export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, all
                     </div>
                   </div>
                 </div>
-            </>
+            </div>
           )}
         </DialogContent>
       </Dialog>

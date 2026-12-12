@@ -116,7 +116,7 @@ export function ClientDossierModal({ clientId, open, onOpenChange }: ClientDossi
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[100vw] sm:max-w-[95vw] w-full md:max-w-4xl p-0 border-0 shadow-2xl rounded-none sm:rounded-3xl bg-slate-50 overflow-hidden h-[100vh] sm:h-[85vh] flex flex-col">
+      <DialogContent className="flex h-full w-full max-w-[100vw] flex-col gap-0 overflow-hidden rounded-none border-0 bg-slate-50 p-0 shadow-2xl sm:h-[85vh] sm:max-w-[95vw] sm:rounded-3xl sm:p-0 md:max-w-4xl sm:supports-[height:100dvh]:h-[85dvh]">
         <DialogTitle className="sr-only">Dossiê Comercial do Paciente</DialogTitle>
         
         {loading || !dossier ? (
@@ -171,7 +171,7 @@ export function ClientDossierModal({ clientId, open, onOpenChange }: ClientDossi
             </div>
 
             {/* Scrollable Content */}
-            <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 bg-slate-50/50">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-y-contain bg-slate-50/50 p-4 md:p-6">
               
               {/* Commercial Stats Grid */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

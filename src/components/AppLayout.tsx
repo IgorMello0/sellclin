@@ -25,20 +25,20 @@ const AppLayout = () => {
   const showOnboarding = professional.onboardingCompleted !== true;
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row w-full bg-background font-body overflow-hidden">
+    <div className="app-shell w-full overflow-hidden bg-background font-body">
       {showOnboarding && <OnboardingWizard />}
       <AppSidebar />
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <BillingBanner />
         {isFullScreen ? (
-          <div className="flex-1 overflow-hidden">
+          <div className="min-h-0 flex-1 overflow-hidden">
             <RouteErrorBoundary key={location.pathname}>
               <Outlet />
             </RouteErrorBoundary>
           </div>
         ) : (
-          <main className="w-full flex-1 px-4 sm:px-6 md:px-8 lg:px-10 py-4 sm:py-6 md:py-8 overflow-y-auto">
-            <div className="max-w-[1400px] mx-auto animate-fade-in-up">
+          <main key={location.pathname} className="min-h-0 w-full flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-6 sm:py-6 md:px-8 md:py-8 xl:px-10">
+            <div className="mx-auto max-w-[1400px]">
               <RouteErrorBoundary key={location.pathname}>
                 <Outlet />
               </RouteErrorBoundary>

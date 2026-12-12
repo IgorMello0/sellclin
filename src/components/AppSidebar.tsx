@@ -114,22 +114,30 @@ export function AppSidebar() {
   };
 
   useEffect(() => {
-    if (isMobileSidebarOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [isMobileSidebarOpen]);
-
-  useEffect(() => {
     setMobileSidebarOpen(false);
   }, [location.pathname, setMobileSidebarOpen]);
 
+  useEffect(() => {
+    if (!isMobileSidebarOpen) return;
+    const desktop = window.matchMedia('(min-width: 1280px)');
+    const closeOnDesktop = () => { if (desktop.matches) setMobileSidebarOpen(false); };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMobileSidebarOpen(false); };
+    desktop.addEventListener('change', closeOnDesktop);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isMobileSidebarOpen, setMobileSidebarOpen]);
+
   return (
     <>
-      <div className="lg:hidden sticky top-0 w-full z-40 bg-white border-b border-slate-100 flex items-center px-4 h-14 sm:h-16">
-        <button 
+      <div className="app-mobile-header z-40 h-14 w-full shrink-0 items-center border-b border-slate-100 bg-white px-4 sm:h-16">
+        <button
+          type="button"
+          aria-label="Abrir menu"
+          aria-controls="app-sidebar"
+          aria-expanded={isMobileSidebarOpen}
           onClick={() => setMobileSidebarOpen(true)}
           className="flex items-center justify-center w-10 h-10 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition-colors mr-2"
         >
@@ -146,17 +154,14 @@ export function AppSidebar() {
 
       {isMobileSidebarOpen && (
         <div 
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden"
+          className="app-mobile-overlay fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
           onClick={() => setMobileSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar Container */}
-      <aside className={cn(
-        "fixed inset-y-0 left-0 z-50 bg-white text-slate-700 flex flex-col border-r border-slate-100 transition-all duration-300 lg:sticky lg:h-screen lg:top-0 lg:translate-x-0 shadow-[2px_0_10px_rgba(0,0,0,0.02)]",
-        isMobileSidebarOpen ? "translate-x-0 w-64" : "-translate-x-full lg:translate-x-0",
-        !isMobileSidebarOpen && (isSidebarCollapsed ? "lg:w-20" : "lg:w-56")
-      )}>
+      <aside id="app-sidebar" aria-label="Menu principal" data-open={isMobileSidebarOpen} data-collapsed={isSidebarCollapsed}
+        className="app-sidebar z-50 flex min-h-0 shrink-0 flex-col border-r border-slate-100 bg-white text-slate-700 shadow-[2px_0_10px_rgba(0,0,0,0.02)]">
         
         {/* Sidebar Header */}
         <div className={cn(
@@ -183,7 +188,7 @@ export function AppSidebar() {
 
           <button 
             onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
-            className="hidden lg:flex items-center justify-center w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-all"
+            className="app-sidebar-collapse items-center justify-center w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-all"
             title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
           >
             <span className="material-symbols-outlined text-[22px]">
@@ -192,7 +197,9 @@ export function AppSidebar() {
           </button>
 
           <button 
-            className="lg:hidden text-slate-400 hover:text-slate-700 p-2"
+            type="button"
+            aria-label="Fechar menu"
+            className="app-mobile-close text-slate-400 hover:text-slate-700 p-2"
             onClick={() => setMobileSidebarOpen(false)}
           >
             <span className="material-symbols-outlined">close</span>
@@ -277,7 +284,7 @@ export function AppSidebar() {
         )}
         
         <div className={cn(
-          "flex-1 overflow-y-auto scrollbar-hide py-2 space-y-1 transition-all",
+          "min-h-0 flex-1 overflow-y-auto overscroll-y-contain scrollbar-hide py-2 space-y-1 transition-all",
           isSidebarCollapsed && !isMobileSidebarOpen ? "px-2" : "px-4"
         )}>
           {filteredMenuItems.map((item) => {
@@ -288,6 +295,7 @@ export function AppSidebar() {
               <Link
                 key={item.title}
                 to={item.url}
+                onClick={() => setMobileSidebarOpen(false)}
                 className={cn(
                   "flex items-center transition-all duration-300 ease-in-out rounded-xl overflow-hidden group/item h-10",
                   showOnlyIcons ? "w-10 mx-auto justify-center px-0" : "w-full px-3",

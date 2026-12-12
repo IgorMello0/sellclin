@@ -281,6 +281,78 @@ body {
   font-family: var(--font-body);
 }
 
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.app-mobile-header {
+  display: flex;
+}
+
+.app-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(16rem, 100%);
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition: transform 200ms ease, visibility 200ms;
+}
+
+.app-sidebar[data-open="true"] {
+  visibility: visible;
+  transform: none;
+}
+
+.app-sidebar-collapse {
+  display: none;
+}
+
+@layer components {
+  .app-dialog {
+    max-height: 100vh;
+    max-height: 100dvh;
+  }
+
+  @media (min-width: 640px) {
+    .app-dialog {
+      max-height: calc(100vh - 2rem);
+      max-height: calc(100dvh - 2rem);
+    }
+  }
+}
+
+@media (min-width: 1280px) {
+  .app-shell {
+    flex-direction: row;
+  }
+
+  .app-mobile-header,
+  .app-mobile-overlay,
+  .app-mobile-close {
+    display: none;
+  }
+
+  .app-sidebar {
+    position: relative;
+    inset: auto;
+    width: 14rem;
+    visibility: visible;
+    transform: none;
+    transition: width 200ms ease;
+  }
+
+  .app-sidebar[data-collapsed="true"] {
+    width: 5rem;
+  }
+
+  .app-sidebar-collapse {
+    display: flex;
+  }
+}
+
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-headline);
 }

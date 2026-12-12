@@ -935,7 +935,7 @@ const Conversations = () => {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-white">
+    <div className="flex h-full min-h-0 flex-col bg-white">
       <header className="flex flex-shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
         <div>
           <h1 className="text-lg font-extrabold text-slate-950">Conversas</h1>

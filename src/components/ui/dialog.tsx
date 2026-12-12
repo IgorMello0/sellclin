@@ -71,7 +71,7 @@ const DialogContent = ({ className, children, ref, ...props }: React.HTMLAttribu
       <div
         ref={ref}
         className={cn(
-          "fixed left-0 top-0 sm:left-[50%] sm:top-[50%] z-[101] grid w-full h-full sm:h-auto sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:w-full gap-4 border-0 sm:border bg-background p-4 sm:p-6 shadow-lg sm:rounded-lg overflow-y-auto",
+          "app-dialog fixed left-0 top-0 sm:left-[50%] sm:top-[50%] z-[101] grid w-full h-full sm:h-auto sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:w-full gap-4 border-0 sm:border bg-background p-4 sm:p-6 shadow-lg sm:rounded-lg overflow-y-auto overscroll-y-contain",
           className
         )}
         onClick={(e) => e.stopPropagation()}
@@ -79,12 +79,11 @@ const DialogContent = ({ className, children, ref, ...props }: React.HTMLAttribu
       >
         {children}
         <button
-          aria-label="Close"
-          className="absolute right-4 top-4 sm:right-5 sm:top-5 z-[10] flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-500 shadow-sm shadow-slate-900/10 ring-offset-background transition-all hover:border-slate-300 hover:bg-white hover:text-slate-900 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none"
+          aria-label="Fechar"
+          className="absolute right-4 top-4 sm:right-5 sm:top-5 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-500 shadow-sm shadow-slate-900/10 ring-offset-background transition-all hover:border-slate-300 hover:bg-white hover:text-slate-900 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none"
           onClick={() => onOpenChange(false)}
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-          <span className="sr-only">Close</span>
         </button>
       </div>
     </>,

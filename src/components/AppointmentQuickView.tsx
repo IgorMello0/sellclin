@@ -180,7 +180,7 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       {/* Container principal do modal. Mistura o padrão branco com toques glassmorphism */}
-      <DialogContent className="sm:max-w-[450px] max-h-[90vh] p-0 overflow-hidden border-slate-100 rounded-3xl bg-white shadow-2xl flex flex-col">
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden rounded-3xl border-slate-100 bg-white p-0 shadow-2xl sm:max-w-[450px] sm:p-0 supports-[height:100dvh]:max-h-[90dvh]">
         
         {/* Cabeçalho "Glass" (escuro para contraste premium) */}
         <div className="relative p-6 bg-[#0B1525] border-b border-[#0B1525] overflow-hidden shrink-0">
@@ -218,7 +218,7 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
         </div>
 
         {/* Conteúdo scrollável com estilo claro do sistema */}
-        <div className="p-6 space-y-6 overflow-y-auto flex-1">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-y-contain p-6">
           {!loading && data && (
             <>
               {/* Linha de Status e WhatsApp */}
