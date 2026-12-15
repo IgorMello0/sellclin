@@ -1,3 +1,4 @@
+import { startContactSync } from './contact-identity.js'
 import { integrationHttpClient } from './integration-http.js'
 import { randomBytes } from 'node:crypto'
 import jwt from 'jsonwebtoken'
@@ -558,6 +559,12 @@ export async function connectMetaWhatsappFromCode(code: string, state: string) {
     },
   })
 
+  if (payload.officialMode === 'coexistence') {
+    await startContactSync(prisma, {
+      companyId: payload.companyId, phoneNumberId: account.phoneNumberId, wabaId: account.wabaId,
+    }, () => graphPost('/' + account.phoneNumberId + '/smb_app_data', accessToken, { sync_type: 'smb_app_state_sync' }))
+      .catch(() => console.error('[Meta] Não foi possível iniciar a sincronização de contatos', { companyId: payload.companyId }))
+  }
   return { ...updated, officialMode: payload.officialMode }
 }
 

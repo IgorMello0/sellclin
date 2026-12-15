@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import { loadAllPages } from '@/lib/funnel';
 import { stageBehavior } from '../../server/utils/funnel-stages';
@@ -965,11 +966,11 @@ const Leads = () => {
                         <div className="h-10 w-10 rounded-full bg-primary/5 flex items-center justify-center border border-primary/10 flex-shrink-0 group-hover/lead:bg-secondary/10 group-hover/lead:border-secondary/20 transition-all">
                           <span className="text-sm font-bold text-primary font-headline group-hover/lead:text-secondary">
 
-                            {lead.name.charAt(0).toUpperCase()}
+                            {contactDisplay(lead.name, lead.phone).charAt(0).toUpperCase()}
                           </span>
                         </div>
                         <div>
-                          <p className="font-bold text-primary text-sm group-hover/lead:text-secondary transition-colors">{lead.name}</p>
+                          <p className="font-bold text-primary text-sm group-hover/lead:text-secondary transition-colors">{contactDisplay(lead.name, lead.phone)}</p>
                           <p className="text-[10px] text-slate-400 flex items-center gap-1">
                             <span className="material-symbols-outlined text-[12px]">phone</span>
                             {lead.phone}

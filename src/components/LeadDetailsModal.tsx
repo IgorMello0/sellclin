@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -555,7 +556,7 @@ export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, all
                               className="text-2xl font-extrabold text-primary font-headline tracking-tighter cursor-pointer hover:text-primary/80 transition-colors text-center"
                               onClick={() => setIsEditingName(true)}
                             >
-                              {selectedLead.name}
+                              {contactDisplay(selectedLead.name, selectedLead.phone)}
                             </h3>
                             <button 
                               onClick={() => setIsEditingName(true)}

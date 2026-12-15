@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { loadAllPages } from '@/lib/funnel';
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -61,7 +62,7 @@ const Appointments = () => {
           id: apt.id,
           date: parseISO(apt.startTime),
           time: format(parseISO(apt.startTime), "HH:mm"),
-          clientName: apt.client?.name || apt.lead?.name || apt.googleImportedTitle || "Paciente s/ Nome",
+          clientName: contactDisplay(apt.client?.name, apt.client?.phone || apt.lead?.phone, apt.lead?.name || apt.googleImportedTitle) || apt.googleImportedTitle || "Paciente s/ Nome",
           service: apt.service?.name || (apt.googleImportedTitle ? "Google Calendar" : "Serviço s/ Nome"),
           status: apt.status || "agendado",
           duration: Math.round((new Date(apt.endTime).getTime() - new Date(apt.startTime).getTime()) / 60000),

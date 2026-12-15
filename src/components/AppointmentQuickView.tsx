@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -148,7 +149,7 @@ export function AppointmentQuickView({ appointmentId, isOpen, onClose, onUpdate,
     }
   };
 
-  const clientName = data?.client?.name || data?.lead?.name || data?.googleImportedTitle || 'Paciente s/ Nome';
+  const clientName = contactDisplay(data?.client?.name, data?.client?.phone || data?.lead?.phone, data?.lead?.name || data?.googleImportedTitle) || data?.googleImportedTitle || 'Paciente s/ Nome';
   const clientPhone = data?.client?.phone || data?.lead?.phone || '';
   const serviceName = data?.service?.name || 'Avaliação / Consulta';
   const profName = data?.especialista?.name || data?.professional?.name || 'Profissional';

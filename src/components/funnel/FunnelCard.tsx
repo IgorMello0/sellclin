@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import { useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
@@ -118,11 +119,11 @@ export function FunnelCard({
             </div>
           )}
           <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-[9px] font-bold text-primary border border-primary/5 shrink-0">
-            {lead.avatar || lead.name.charAt(0)}
+            {lead.avatar || contactDisplay(lead.name, lead.phone).charAt(0)}
           </div>
           <div className="min-w-0 flex-1">
             <h4 className="text-[13px] font-bold text-primary group-hover:text-secondary transition-colors flex items-center gap-1.5 overflow-hidden">
-              <span className="truncate">{lead.name}</span>
+              <span className="truncate">{contactDisplay(lead.name, lead.phone)}</span>
               {lead.convertedToClientId && (
                 <div 
                   className="flex items-center justify-center bg-gradient-to-b from-amber-100 to-yellow-200 border border-yellow-400/40 rounded-full w-[16px] h-[16px] shadow-sm shadow-yellow-500/20 shrink-0 cursor-help transition-transform hover:scale-110" 

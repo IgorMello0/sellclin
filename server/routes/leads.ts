@@ -688,6 +688,9 @@ router.put('/:id', auth(), async (req, res) => {
       if (!currentLead) {
         throw Object.assign(new Error('Lead não encontrado'), { code: 'P2025' });
       }
+      if (typeof prismaData.name === 'string' && prismaData.name !== currentLead.name) {
+        prismaData.contactIdentity = { source: 'manual', at: Date.now() }
+      }
       if (!await isValidLeadStage(tx, currentLead.companyId, prismaData.status)) {
         throw Object.assign(new Error('A etapa escolhida não está disponível nesta clínica.'), { status: 400 })
       }

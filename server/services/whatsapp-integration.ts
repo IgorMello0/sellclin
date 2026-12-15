@@ -1,3 +1,4 @@
+import { applyName, lookupName, parseChange, storeChange, usableName, type Scope } from './contact-identity.js'
 import { integrationHttpClient } from './integration-http.js'
 import { publicMediaClient } from './public-download.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -229,7 +230,7 @@ export function normalizePhone(raw: string): string {
 
 type WhatsAppPersistence = Pick<
   typeof prisma,
-  'empresa' | 'usuario' | 'lead' | 'conversa' | 'mensagem' | 'leadActivity' | 'whatsAppWebhookEvent'
+  'empresa' | 'usuario' | 'lead' | 'conversa' | 'mensagem' | 'leadActivity' | 'whatsAppWebhookEvent' | 'whatsAppContact'
 >
 
 type IncomingMediaType = 'image' | 'video' | 'audio' | 'document'
@@ -1229,6 +1230,7 @@ type PersistWhatsAppMessageOptions = {
   providerMediaType?: string | null
   messageAt?: Date | null
   avatarUrl?: string | null
+  contactScope?: Scope
   deferActivity?: boolean
 }
 
@@ -1244,9 +1246,16 @@ async function persistWhatsAppMessage(
   const isIncoming = sender === 'cliente'
   // Outgoing echoes may carry the clinic's sender name instead of the contact.
   const incomingName = isIncoming && typeof pushName === 'string' ? pushName.trim().replace(/\s+/g, ' ') : ''
-  const contactName = incomingName && incomingName.toLowerCase() !== 'contato whatsapp'
-    && !/^[\d\s()+.-]+$/.test(incomingName) ? incomingName : null
   const occurredAt = messageAt || new Date()
+  let scope = opts.contactScope
+  if (!scope && origin === 'Campanha WhatsApp Meta') {
+    const clinic = await db.empresa.findUnique({ where: { id: companyId }, select: { metaPhoneNumberId: true, metaWabaId: true } })
+    if (clinic?.metaPhoneNumberId && clinic.metaWabaId) scope = { companyId, phoneNumberId: clinic.metaPhoneNumberId, wabaId: clinic.metaWabaId }
+  }
+  const directory = scope && scope.companyId === companyId && db.whatsAppContact
+    ? await lookupName(db, scope, phone, isIncoming && typeof rawPayload?.from_user_id === 'string' ? rawPayload.from_user_id : undefined) : null
+  const contactName = directory?.name || usableName(incomingName)
+  const identity = directory || (contactName ? { source: 'profile' as const, at: +occurredAt, name: contactName } : null)
 
   if (!ownerId) {
     console.warn(`[Webhook] Empresa #${companyId} sem ownerId. Ignorando.`)
@@ -1267,6 +1276,7 @@ async function persistWhatsAppMessage(
         companyId,
         sdrId,
         name: contactName || 'Contato WhatsApp',
+        ...(identity ? { contactIdentity: identity } : {}),
         phone,
         avatar: avatarUrl || null,
         status: 'prospect_lead',
@@ -1281,14 +1291,8 @@ async function persistWhatsAppMessage(
     action = 'created'
   }
 
-  if (action === 'existing' && contactName && lead.tags?.includes('whatsapp-auto')
-    && (!lead.name?.trim() || lead.name.trim().toLowerCase() === 'contato whatsapp')) {
-    // Compare-and-set preserves a name edited by the team after this lookup.
-    const renamed = await db.lead.updateMany({
-      where: { id: lead.id, companyId, name: lead.name, tags: { has: 'whatsapp-auto' } },
-      data: { name: contactName },
-    })
-    if (renamed.count) lead = { ...lead, name: contactName }
+  if (action === 'existing' && identity && lead.tags?.includes('whatsapp-auto')) {
+    if (await applyName(db, lead, identity, true)) lead = { ...lead, name: contactName }
   }
 
   let conversa = await db.conversa.findFirst({
@@ -1583,7 +1587,7 @@ export async function handleUazapiPayload(
 }
 
 type MetaNotification = {
-  kind: 'message' | 'echo' | 'status'
+  kind: 'message' | 'echo' | 'status' | 'contacts'
   phoneNumberId: string
   wabaId: string
   receivedAt: string
@@ -1596,7 +1600,7 @@ type MetaNotification = {
 const META_INBOX_PREFIX = 'meta:inbox:'
 const metaCompanySelection = { id: true, ownerId: true, metaPhoneNumberId: true, metaWabaId: true, isActive: true } as const
 const metaPhone = (value: unknown) => typeof value === 'string' && /^\+?\d{8,15}$/.test(value) ? value.replace(/^\+/, '') : ''
-const metaEventTypes = { message: 'message.received', echo: 'message.sent_from_phone', status: 'message.status' } as const
+const metaEventTypes = { contacts: 'contacts.sync', message: 'message.received', echo: 'message.sent_from_phone', status: 'message.status' } as const
 
 // Acknowledge the HTTP request only after the notifications have been durably inserted.
 export async function handleMetaMessages(body: any, clinic?: { id: number }, db = prisma) {
@@ -1606,7 +1610,8 @@ export async function handleMetaMessages(body: any, clinic?: { id: number }, db 
   for (const entry of Array.isArray(body?.entry) ? body.entry : []) {
     for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
       const echo = change?.field === 'smb_message_echoes' || change?.field === 'message_echoes'
-      if (!echo && change?.field !== 'messages') { summary.ignored++; continue }
+      const syncing = change?.field === 'smb_app_state_sync'
+      if (!syncing && !echo && change?.field !== 'messages') { summary.ignored++; continue }
       const value = change.value || {}
       const phoneNumberId = typeof value.metadata?.phone_number_id === 'string' ? value.metadata.phone_number_id : ''
       const wabaId = typeof entry.id === 'string' ? entry.id : ''
@@ -1616,6 +1621,18 @@ export async function handleMetaMessages(body: any, clinic?: { id: number }, db 
       if (!company || (company.metaWabaId && company.metaWabaId !== wabaId)) {
         summary.mismatched++
         console.warn('[Webhook/Meta] Evento de número ou WABA divergente', { companyId: clinic?.id, field: change.field })
+        continue
+      }
+      if (syncing) {
+        if (!wabaId || company.metaWabaId !== wabaId || !Array.isArray(value.state_sync)) { summary.ignored++; continue }
+        const changes = value.state_sync.map(parseChange).filter(Boolean)
+        for (let i = 0; i < changes.length; i += 25) {
+          const message = changes.slice(i, i + 25)
+          const hash = createHash('sha256').update(JSON.stringify([wabaId, message])).digest('hex')
+          rows.push({ companyId: company.id, provider: 'meta', eventType: 'contacts.sync',
+            eventKey: META_INBOX_PREFIX + company.id + ':' + phoneNumberId + ':contacts:' + hash,
+            payload: { kind: 'contacts', phoneNumberId, wabaId, receivedAt, message } })
+        }
         continue
       }
       const contacts = Array.isArray(value.contacts) ? value.contacts : []
@@ -1638,7 +1655,14 @@ export async function handleMetaMessages(body: any, clinic?: { id: number }, db 
       }
       for (const message of Array.isArray(messages) ? messages : []) {
         if (!message || typeof message !== 'object' || message.type === 'status' || message.group_id) { summary.ignored++; continue }
-        const phone = echo ? getMetaEchoPhone(message, contacts) : metaPhone(message.from)
+        let phone = echo ? getMetaEchoPhone(message, contacts) : metaPhone(message.from)
+        if (!phone && !echo && wabaId && company.metaWabaId === wabaId && typeof message.from_user_id === 'string' && message.from_user_id) {
+          const saved = await db.whatsAppContact.findMany({
+            where: { companyId: company.id, phoneNumberId, wabaId, userId: message.from_user_id, name: { not: null }, phone: { not: null } },
+            select: { phone: true }, take: 2,
+          })
+          if (saved.length === 1) phone = metaPhone(saved[0].phone)
+        }
         if (!phone) { summary.ignored++; continue }
         await add(echo ? 'echo' : 'message', message, phone)
       }
@@ -1671,11 +1695,12 @@ async function verifyJobClinic(db: Pick<typeof prisma, 'empresa'>, event: InboxR
   return company
 }
 
-type MetaInboxLane = 'message' | 'media' | 'activity'
+type MetaInboxLane = 'message' | 'media' | 'activity' | 'contacts'
 export async function processMetaInbox(db = prisma, options: { now?: Date; resolveMedia?: MetaMediaResolver; lane?: MetaInboxLane } = {}) {
   const now = options.now ?? new Date()
   const base = { provider: 'meta', eventKey: { startsWith: META_INBOX_PREFIX } }
-  const laneFilter = options.lane === 'message' ? { notIn: ['message.media', 'message.activity', 'message.bot'] }
+  const laneFilter = options.lane === 'message' ? { notIn: ['message.media', 'message.activity', 'message.bot', 'contacts.sync'] }
+    : options.lane === 'contacts' ? { equals: 'contacts.sync' }
     : options.lane === 'activity' ? { in: ['message.activity', 'message.bot'] }
       : options.lane === 'media' ? { equals: 'message.media' } : undefined
   const due = { ...base, eventType: laneFilter, OR: [
@@ -1714,7 +1739,14 @@ export async function processMetaInbox(db = prisma, options: { now?: Date; resol
             companyId: company.id, provider: 'meta', eventKey: `${event.eventKey}:${kind}`, eventType: `message.${kind}`, payload,
           }] })
         }
-        if (job.kind === 'media') {
+        if (job.kind === 'contacts') {
+          const scope = { companyId: company.id, phoneNumberId: job.phoneNumberId, wabaId: job.wabaId }
+          const active = await tx.whatsAppConnection.findFirst({ where: { ...scope, provider: 'meta', officialMode: 'coexistence', status: 'connected' } })
+          if (!active || company.metaWabaId !== job.wabaId) throw new PermanentMetaError('Conexão alterada.')
+          for (const change of job.message) await storeChange(tx, scope, change)
+          await tx.whatsAppContactSync.upsert({ where: { companyId_phoneNumberId_wabaId: scope },
+            create: { ...scope, status: 'received' }, update: { status: 'received' } })
+        } else if (job.kind === 'media') {
           const target = await tx.mensagem.findFirst({ where: { id: job.messageId, conversation: { companyId: company.id } }, select: { id: true, rawJson: true } })
           if (!target) throw new PermanentMetaError('Mensagem do anexo não encontrada.')
           await tx.mensagem.update({ where: { id: target.id }, data: { rawJson: {
@@ -1754,6 +1786,7 @@ export async function processMetaInbox(db = prisma, options: { now?: Date; resol
           const descriptor = getMetaMediaDescriptor(message)
           const persist = job.kind === 'echo' ? processOutgoingMessage : processIncomingMessage
           const saved = await persist({
+            contactScope: { companyId: company.id, phoneNumberId: job.phoneNumberId, wabaId: job.wabaId },
             companyId: company.id, ownerId: company.ownerId, phone: job.phone, pushName: job.name || '', avatarUrl: job.avatar,
             messageText: getMetaText(message), origin: 'WhatsApp Official', providerMessageId: typeof message.id === 'string' ? message.id : null,
             messageAt: getMetaTimestamp(message) || new Date(job.receivedAt), deferActivity: true,
@@ -1823,7 +1856,7 @@ export function startMetaInboxWorker() {
       running.delete(lane)
     }
   }
-  const lanes: MetaInboxLane[] = ['message', 'media', 'activity']
+  const lanes: MetaInboxLane[] = ['message', 'media', 'activity', 'contacts']
   const run = () => { for (const lane of lanes) void tick(lane) }
   run()
   return setInterval(run, 2500).unref()

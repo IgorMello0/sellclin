@@ -104,9 +104,11 @@ it('rechecks human control between batch parts', async () => {
   expect(run.errorCode).toBe('human_control')
 })
 it('updates qualification only in the current clinic and records it in the lead history', async () => {
+  db.mensagem.findFirst.mockResolvedValue({ id: 20, content: 'Meu nome é Ana', createdAt: new Date(clock), rawJson: {} })
+  db.lead.findFirst = vi.fn().mockResolvedValue({ id: 5, companyId: 2, name: 'Contato WhatsApp' })
   deps.prepare.mockResolvedValue({ reply: 'Qual serviço?', state: { collected: { nome: 'Ana' } }, fields: { nome: 'Ana', interesse: 'Avaliação' }, inputTokens: 1, outputTokens: 1 })
   await processBotRun(1, deps)
-  expect(db.lead.updateMany).toHaveBeenCalledWith({ where: { id: 5, companyId: 2 }, data: { name: 'Ana' } })
+  expect(db.lead.updateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: 5, companyId: 2, name: 'Contato WhatsApp' }), data: expect.objectContaining({ name: 'Ana' }) })
   expect(db.leadActivity.create).toHaveBeenCalledTimes(1)
 })
 it('books once on confirmation and consumes the proposal before sending', async () => {

@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { loadAllPages } from '@/lib/funnel';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
@@ -1551,7 +1552,7 @@ export default function Campaigns() {
                   <p className="mt-3 text-2xl font-black">{previewRecipients} contatos</p>
                   <p className="mt-1 text-xs text-slate-400">{AUDIENCE_OPTIONS.find(option => option.value === audienceType)?.label}</p>
                   <div className="mt-5 rounded-lg bg-white/10 p-4">
-                    {previewContact && <p className="mb-2 break-words text-xs text-slate-300">Prévia: {previewContact.name} · {previewContact.phone}</p>}
+                    {previewContact && <p className="mb-2 break-words text-xs text-slate-300">Prévia: {contactDisplay(previewContact.name, previewContact.phone)} · {previewContact.phone}</p>}
                     <p className="break-words whitespace-pre-wrap text-sm leading-6 text-slate-100">{messagePreview}</p>
                     {contactsWithMissingValues > 0 && <p className="mt-2 text-xs text-amber-200">{contactsWithMissingValues} contatos com campos da mensagem ausentes.</p>}
                   </div>
@@ -1734,7 +1735,7 @@ export default function Campaigns() {
                       <tbody className="divide-y divide-slate-50">
                         {viewCampaign.recipients.map((r: any) => (
                           <tr key={r.id} className="hover:bg-slate-50/50">
-                            <td className="px-3 py-2 font-medium">{r.name}</td>
+                            <td className="px-3 py-2 font-medium">{contactDisplay(r.name, r.phone)}</td>
                             <td className="px-3 py-2 text-muted-foreground font-mono text-xs">{r.phone}</td>
                             <td className="px-3 py-2">
                               <Badge variant="outline" className="text-[10px]">

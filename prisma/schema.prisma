@@ -131,6 +131,7 @@ model LeadOriginConfig {
 }
 
 model Lead {
+  contactIdentity      Json?            @map("contact_identity")
   id                   Int            @id @default(autoincrement())
   professionalId       Int            @map("professional_id")
   name                 String
@@ -1619,4 +1620,32 @@ model CampaignRecipient {
   @@index([campaignId, status], map: "campaign_recipients_campaign_status_idx")
   @@index([providerMessageId])
   @@map("campaign_recipients")
+}
+
+model WhatsAppContact {
+  id Int @id @default(autoincrement())
+  companyId Int @map("company_id")
+  phoneNumberId String @map("phone_number_id")
+  wabaId String @map("waba_id")
+  contactKey String @map("contact_key")
+  phone String?
+  userId String? @map("user_id")
+  name String?
+  changedAt DateTime @map("changed_at")
+  source String
+  @@unique([companyId, phoneNumberId, wabaId, contactKey], map: "wa_contacts_identity")
+  @@index([companyId, phoneNumberId, phone], map: "wa_contacts_phone")
+  @@index([companyId, phoneNumberId, userId], map: "wa_contacts_user")
+  @@map("whatsapp_contacts")
+}
+
+model WhatsAppContactSync {
+  companyId Int @map("company_id")
+  phoneNumberId String @map("phone_number_id")
+  wabaId String @map("waba_id")
+  status String
+  requestId String? @map("request_id")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@id([companyId, phoneNumberId, wabaId])
+  @@map("whatsapp_contact_sync")
 }

@@ -976,6 +976,9 @@ export const googleCalendarApi = {
 }
 
 export const whatsappMetaApi = {
+  contacts: () => apiRequest<any>('/whatsapp/meta/contacts'),
+  recover: (rows: {phone:string; name:string}[], approval?:string) =>
+    apiRequest<any>('/whatsapp/meta/contacts/recover', {method:'POST', body:JSON.stringify({rows, approval})}),
   status: async () => apiRequest<any>('/whatsapp/meta/status'),
   connect: async (mode: 'cloud_api' | 'coexistence' = 'coexistence') =>
     apiRequest<{ url: string }>(`/whatsapp/meta/connect?mode=${mode}`),

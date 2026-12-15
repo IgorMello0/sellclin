@@ -1,3 +1,4 @@
+import { ContactSync } from '@/components/ContactSync';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -822,6 +823,7 @@ const Integrations = () => {
                 </div> : !metaStatus ? <p role="status" className="text-sm text-slate-600">Consultando conexão…</p> : metaStatus.connected ? (
                   <>
                     {metaStatus.displayPhoneNumber && <p className="text-sm text-slate-700">{metaStatus.displayPhoneNumber}</p>}
+                    {localStorage.getItem("userType") === "professional" && metaStatus.officialMode === "coexistence" && <ContactSync key={metaStatus.phoneNumberId} />}
                     {needsMetaRepair && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                       <p>Revise o recebimento para que as mensagens apareçam no SellClin.</p>
                       <Button onClick={() => void repairMetaWebhook()} disabled={workingKey === 'meta-webhook-repair'}>

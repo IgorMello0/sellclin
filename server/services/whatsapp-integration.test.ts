@@ -17,6 +17,7 @@ function matches(row: RecordData, where: RecordData): boolean {
       if ('lte' in value) return row[key] != null && row[key] <= value.lte
       if ('startsWith' in value) return row[key].startsWith(value.startsWith)
       if ('equals' in value) return row[key] === value.equals
+      if ('not' in value) return row[key] !== value.not
       if ('notIn' in value) return !value.notIn.includes(row[key])
       if ('in' in value) return value.in.includes(row[key])
       return matches(row[key] || {}, value)
@@ -770,4 +771,60 @@ test('WhatsApp Oficial baixa PDF e preserva o tipo para o workflow', async () =>
   assert.equal(requested[0].mediaId, 'pdf-media-1')
   assert.equal(state.messages[0].rawJson.mediaType, 'document')
   assert.equal(state.messages[0].rawJson.mediaUrl, '/uploads/media/5/document.pdf')
+})
+
+test('Coex identifica antes e depois da mensagem, preserva edições e processa remoções sem apagar dados', async () => {
+  const { db, state } = createFakeDatabase()
+  const scope = { companyId: 5, phoneNumberId: 'meta-phone-1', wabaId: '1234' }
+  db.metaCompanies.set(5, { ...metaClinic, isActive:true, metaPhoneNumberId:scope.phoneNumberId, metaWabaId:scope.wabaId })
+  const rows: any[] = []
+  db.whatsAppConnection = { findFirst: async ({where}:any) => matches(scope, {companyId:where.companyId, wabaId:where.wabaId}) ? {} : null }
+  db.whatsAppContactSync = { upsert: async () => ({}) }
+  db.whatsAppContact = {
+    findUnique: async ({where}:any) => rows.find(c => matches(c,where.companyId_phoneNumberId_wabaId_contactKey)),
+    create: async ({data}:any) => rows.push({id:rows.length+1,...data}),
+    findMany: async ({where}:any) => rows.filter(c => matches(c,where)),
+    updateMany: async ({where,data}:any) => { Object.assign(rows.find(c => c.id === where.id),data); return {count:1} },
+  }
+  db.lead.findMany = async ({where}:any) => state.leads.filter(c => matches(c,where))
+  db.lead.updateMany = async ({where,data}:any) => {
+    const l = state.leads.find(c => c.id === where.id && c.name === where.name && c.companyId === where.companyId)
+    if (l) Object.assign(l,data)
+    return {count:l ? 1 : 0}
+  }
+  async function sync(name:string,timestamp:number) {
+    const payload = {entry:[{id:scope.wabaId,changes:[{field:'smb_app_state_sync',value:{
+      metadata:{phone_number_id:scope.phoneNumberId}, state_sync:[{type:'contact',action:name?'add':'remove',
+        metadata:{timestamp},contact:{phone_number:contactInput.phone,full_name:name}}]
+    }}]}]}
+    const result = await enqueueMeta(payload,metaClinic,db)
+    await processMetaInbox(db,{lane:'contacts'})
+    return result.accepted
+  }
+  assert.equal(await sync('Maria',100),1)
+  assert.equal(await sync('Maria',100),0)
+  assert.equal(state.leads.length,0)
+  await processOutgoingMessage({...contactInput,contactScope:scope, origin:'Campanha WhatsApp Meta'},db)
+  assert.equal(state.leads[0].name,'Maria')
+  await sync('Maria Silva',102)
+  await sync('Maria antiga',101)
+  assert.equal(state.leads[0].name,'Maria Silva')
+  state.leads[0].name = 'Manual'
+  await sync('Maria atualizada',103)
+  await sync('',104)
+  assert.equal(state.leads[0].name,'Manual')
+  assert.equal(rows[0].name,null)
+  assert.equal(state.conversations.length,1)
+  assert.equal(state.messages.length,1)
+})
+
+test('migração de identidade é aditiva e repetível', async () => {
+  const sql = await readFile('database/patches/20261214-whatsapp-contact-identity.sql','utf8')
+  const pg = new PGlite()
+  try {
+    await pg.exec("CREATE TABLE leads (name text); INSERT INTO leads VALUES ('Ana');")
+    await pg.exec(sql)
+    await pg.exec(sql)
+    assert.deepEqual((await pg.query('SELECT * FROM leads')).rows,[{name:'Ana',contact_identity:null}])
+  } finally { await pg.close() }
 })

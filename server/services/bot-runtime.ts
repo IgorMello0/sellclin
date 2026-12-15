@@ -1,3 +1,4 @@
+import { applyName, patientName } from './contact-identity.js'
 import { prisma } from '../prisma.js'
 import { canCompanyAccessModule } from './billing.js'
 import { prepareBotTurn } from './bot-turn.js'
@@ -111,10 +112,13 @@ export async function processBotRun(id: number, deps = botDependencies) {
         } })
       }
       if (conversation.leadId && Object.keys(prepared.fields).length) {
-        const updatedLead = await tx.lead.updateMany({ where: { id: conversation.leadId, companyId: run.companyId }, data: {
-          ...(prepared.fields.nome ? { name: prepared.fields.nome } : {}), ...(prepared.fields.email ? { email: prepared.fields.email } : {}),
-        } })
-        if (updatedLead.count) await tx.leadActivity.create({ data: { leadId: conversation.leadId, type: 'sistema', createdBy: agent.name, content: `Qualificação pelo bot: ${JSON.stringify(prepared.fields)}` } })
+        const where = { id: conversation.leadId, companyId: run.companyId }
+        const previous = history[history.length - 1]
+        const name = patientName(prepared.fields.nome, message.content || '', previous?.role === 'assistant' ? previous.content : '')
+        const lead = name ? await tx.lead.findFirst({ where }) : null
+        const renamed = lead && await applyName(tx, lead, { source: 'patient', name, at: +new Date(message.createdAt) })
+        const updated = prepared.fields.email && await tx.lead.updateMany({ where, data: { email: prepared.fields.email } })
+        if (renamed || updated?.count) await tx.leadActivity.create({ data: { leadId: conversation.leadId, type: 'sistema', createdBy: agent.name, content: `Qualificação pelo bot: ${JSON.stringify(prepared.fields)}` } })
       }
       const updated = await tx.botSession.update({ where: { conversationId: run.conversationId }, data: { state: JSON.parse(JSON.stringify(prepared.state)) } })
       await tx.botRun.update({ where: { id }, data: { status: 'sending', inputTokens: prepared.inputTokens, outputTokens: prepared.outputTokens, httpStatus: prepared.httpStatus, decisionAction: prepared.decisionAction } })

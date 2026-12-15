@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { loadAllPages } from '@/lib/funnel';
 import { useState, useEffect, useRef } from 'react';
 import { cn, formatPhone } from '@/lib/utils';
@@ -534,11 +535,11 @@ const Clients = () => {
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 rounded-full bg-primary/5 flex items-center justify-center border border-primary/10">
                         <span className="text-sm font-bold text-primary font-headline">
-                          {client.name.charAt(0).toUpperCase()}
+                          {contactDisplay(client.name, client.phone).charAt(0).toUpperCase()}
                         </span>
                       </div>
                       <div>
-                        <h3 className="font-bold text-primary text-sm">{client.name}</h3>
+                        <h3 className="font-bold text-primary text-sm">{contactDisplay(client.name, client.phone)}</h3>
                         <Badge 
                           variant="outline" 
                           className={cn("text-[9px] uppercase tracking-wider mt-1 font-bold", getStatusColor(client.status))}
@@ -589,11 +590,11 @@ const Clients = () => {
                         <div className="flex items-center space-x-3">
                           <div className="h-10 w-10 rounded-full bg-primary/5 flex items-center justify-center border border-primary/10 flex-shrink-0">
                             <span className="text-sm font-bold text-primary font-headline">
-                              {client.name.charAt(0).toUpperCase()}
+                              {contactDisplay(client.name, client.phone).charAt(0).toUpperCase()}
                             </span>
                           </div>
                           <div>
-                            <p className="font-bold text-primary text-sm">{client.name}</p>
+                            <p className="font-bold text-primary text-sm">{contactDisplay(client.name, client.phone)}</p>
                             {client.notes && (
                               <p className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[200px] flex items-center gap-1">
                                 <span className="material-symbols-outlined text-[12px]">location_on</span>

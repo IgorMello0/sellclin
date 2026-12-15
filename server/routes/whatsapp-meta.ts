@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { contactScope, recoverContacts } from '../services/contact-recovery.js'
 import { Router } from 'express'
 import { prisma } from '../prisma.js'
 import { auth, requireCompanyOwner, requireModule } from '../middleware/auth.js'
@@ -205,5 +207,39 @@ router.post('/webhook/repair', ...ownerOnly, async (req, res) => {
   } catch (error: any) {
     console.error('[WhatsApp Meta Webhook Repair] Erro:', error)
     return res.status(400).json(createErrorResponse(error.message || 'Erro ao reparar recebimento da Meta', 400))
+  }
+})
+
+router.get('/contacts', ...ownerOnly, async (req, res) => {
+  try {
+    const scope = await contactScope(prisma, Number(await getRequestCompanyId(req)))
+    if (!scope) return res.status(409).json(createErrorResponse('Confira a conexão do WhatsApp.', 409))
+    const sync = await prisma.whatsAppContactSync.findUnique({ where: { companyId_phoneNumberId_wabaId: scope } })
+    return res.json(createSuccessResponse({ status: sync?.status || 'unknown' }))
+  } catch {
+    return res.status(500).json(createErrorResponse('Não foi possível consultar os contatos.', 500))
+  }
+})
+
+const recoveryInput = z.object({
+  rows: z.array(z.object({ phone: z.string().max(30).regex(/^[+0-9 ().-]+$/), name: z.string().trim().min(1).max(120) })).max(5000),
+  approval: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+})
+router.post('/contacts/recover', ...ownerOnly, async (req, res) => {
+  const input = recoveryInput.safeParse(req.body)
+  if (!input.success) return res.status(400).json(createErrorResponse('Confira os nomes e telefones do arquivo.', 400))
+  try {
+    const companyId = Number(await getRequestCompanyId(req))
+    const result = await prisma.$transaction(async tx => {
+      const scope = await contactScope(tx, companyId)
+      if (!scope) throw new Error('stale_preview')
+      return recoverContacts(tx, scope, input.data.rows.map(({ phone, name }) => ({ phone, name })), input.data.approval)
+    }, { isolationLevel: 'RepeatableRead', timeout: 60000 })
+    return res.json(createSuccessResponse(result))
+  } catch (error: any) {
+    if (error.message === 'invalid_file') return res.status(400).json(createErrorResponse('Confira os nomes e telefones do arquivo.', 400))
+    if (['P2034','P2002'].includes(error.code) || error.message === 'stale_preview')
+      return res.status(409).json(createErrorResponse('Os dados mudaram. Gere uma nova prévia.', 409))
+    return res.status(500).json(createErrorResponse('Falha ao recuperar contatos.', 500))
   }
 })

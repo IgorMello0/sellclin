@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
+import { contactDisplay } from '../lib/contact-display';
 import { loadAllPages } from '../lib/funnel';
 
 it('preserves the SDR on edit and restores automatic assignment for a new lead', async () => {
@@ -54,7 +55,7 @@ function setup([page, name, end, api, setter]: typeof cases[number], getAll: any
   const state = { items: [] as any[], loading: false };
   const toast = vi.fn();
   const context = vm.createContext({
-    loadAllPages, listRequest: { current: 0 }, professional: { id: 1 }, searchQuery: 'Teste', selectedProfFilter: '7',
+    contactDisplay, loadAllPages, listRequest: { current: 0 }, professional: { id: 1 }, searchQuery: 'Teste', selectedProfFilter: '7',
     professionalsList: [{ id: 7, _selectionKey: '7', _isUsuario: false }],
     [api]: { getAll }, [setter]: (items: any[]) => { state.items = items; }, setIsLoading: (value: boolean) => { state.loading = value; },
     toast, console, useCallback: (fn: any) => fn, parseISO: (s: string) => new Date(s), format: () => '10:00',

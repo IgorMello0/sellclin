@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -811,7 +812,7 @@ export default function Tasks() {
                       {task.client ? 'person' : 'person_add'}
                     </span>
                     <span className="text-[10px] font-bold text-foreground truncate">
-                      {task.client ? `Cliente: ${task.client.name}` : `Lead: ${task.lead?.name}`}
+                      {task.client ? `Cliente: ${contactDisplay(task.client.name, task.client.phone)}` : `Lead: ${contactDisplay(task.lead?.name, task.lead?.phone)}`}
                     </span>
                   </div>
                 )}
@@ -1080,7 +1081,7 @@ export default function Tasks() {
                           </span>
                           {task.status === 'in_progress' && <span className="mr-2 text-xs text-muted-foreground">Em andamento</span>}
                           {(task.priority === 'urgent' || task.priority === 'high') && <span className={cn('text-xs font-medium', task.priority === 'urgent' ? 'text-destructive' : 'text-muted-foreground')}>Prioridade {getPriorityLabel(task.priority).toLowerCase()}</span>}
-                          {(task.lead || task.client) && <span className="block truncate text-xs text-muted-foreground">{task.lead?.name || task.client?.name}</span>}
+                          {(task.lead || task.client) && <span className="block truncate text-xs text-muted-foreground">{contactDisplay(task.lead?.name, task.lead?.phone || task.client?.phone, task.client?.name)}</span>}
                         </span>
                         <span className="truncate text-xs text-muted-foreground">{task.assignedTo?.name || 'Sem responsável'}</span>
                         <time dateTime={task.dueDate} className={cn('whitespace-nowrap text-xs tabular-nums sm:text-right', group.title === 'Atrasadas' ? 'text-destructive' : 'text-muted-foreground')}>
@@ -1322,7 +1323,7 @@ export default function Tasks() {
                               setLeadSearch('');
                               setFormData((data) => ({ ...data, leadId: String(lead.id), clientId: '' }));
                             }}>
-                              <span className="block truncate">{lead.name}</span>
+                              <span className="block truncate">{contactDisplay(lead.name, lead.phone)}</span>
                               {lead.phone && <span className="block text-xs text-muted-foreground">{lead.phone}</span>}
                             </button>
                           </li>

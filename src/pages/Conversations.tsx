@@ -1,3 +1,4 @@
+import { contactDisplay } from '@/lib/contact-display';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format, isSameDay } from 'date-fns';
@@ -101,7 +102,7 @@ const STATUS_FILTER_LABELS: Record<string, string> = {
 };
 
 function contactName(conversation: Conversation) {
-  return conversation.client?.name || conversation.lead?.name || conversation.phone || 'Contato WhatsApp';
+  return contactDisplay(conversation.client?.name, contactPhone(conversation), conversation.lead?.name);
 }
 
 function contactPhone(conversation: Conversation) {
