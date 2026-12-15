@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import React, { useState, useEffect } from 'react';
 import {
   Dialog,
@@ -32,7 +33,7 @@ import {
 import { Check, ChevronsUpDown, Loader2, Plus, Clock, AlertCircle } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
-import { clientsApi, catalogsApi, appointmentsApi, professionalsApi, usuariosApi, empresasApi } from "@/lib/api";
+import { clientsApi, catalogsApi, appointmentsApi, empresasApi } from "@/lib/api";
 import { fromZonedTime } from 'date-fns-tz';
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -66,6 +67,7 @@ export function NewAppointmentModal({
   initialLeadPhone,
   initialServiceTags,
 }: NewAppointmentModalProps) {
+  const { individual } = useClinicMode()
   const { professional } = useAuth();
   const allowAction = useActionPermission();
   const { toast } = useToast();
@@ -135,11 +137,13 @@ export function NewAppointmentModal({
   const loadInitialData = async () => {
     if (!professional?.id) return;
     setDataLoading(true);
+    setCompanyProfessionals([]);
+    setSelectedProfessionalId('');
+    setSdrs([]);
     try {
-      const [clientsRes, profsRes, usrRes, empresaRes] = await Promise.all([
+      const [clientsRes, roster, empresaRes] = await Promise.all([
         clientsApi.getAll({ pageSize: 100 }),
-        professionalsApi.getAll({ pageSize: 50 }),
-        usuariosApi.getAll({ pageSize: 100 }),
+        appointmentsApi.getRoster(),
         empresasApi.getMyCompany()
       ]);
       if (clientsRes.success) setClients(clientsRes.data || []);
@@ -147,37 +151,10 @@ export function NewAppointmentModal({
         setChargeConsultation(empresaRes.data.chargeConsultation || false);
       }
       
-      let allProfs: any[] = [];
-      if (profsRes.success && profsRes.data) {
-        allProfs = profsRes.data.map((p: any) => ({
-          ...p,
-          _isUsuario: false,
-          _selectionKey: `professional:${p.id}`,
-        }));
-      }
-      if (usrRes.success && usrRes.data) {
-        const medics = usrRes.data.filter((u: any) => {
-          if (u.isActive === false) return false;
-          if (u.role?.isSpecialist) return true;
-          const role = (u.role?.name || u.role || '').toLowerCase();
-          return role.includes('medico') || role.includes('médico') || role.includes('doutor') || role.includes('especialista');
-        });
-        const sdrUsers = usrRes.data.filter((u: any) => u.isActive !== false && u.role?.isSDR);
-        setSdrs(sdrUsers);
-        
-        // Auto-select logged in user as SDR if they are in the list
-        if (professional?.id) {
-          const isUserSdr = sdrUsers.find((u: any) => u.id.toString() === professional.id.toString());
-          if (isUserSdr) {
-            setSelectedSdrId(professional.id.toString());
-          }
-        }
-
-        medics.forEach((m: any) => {
-          allProfs.push({ ...m, _isUsuario: true, _selectionKey: `user:${m.id}` });
-        });
-      }
-      
+      const allProfs = roster.providers
+      setSdrs(roster.sdrs)
+      const self = localStorage.getItem('userType') === 'user' && roster.sdrs.find(u => String(u.id) === professional.id)
+      setSelectedSdrId(self ? String(self.id) : 'none')
       if (allProfs.length > 0) {
         setCompanyProfessionals(allProfs);
         const loggedType = localStorage.getItem('userType');
@@ -188,7 +165,7 @@ export function NewAppointmentModal({
         setSelectedProfessionalId('');
       }
     } catch (error) {
-      console.error("Error loading modal initial data:", error);
+      toast({ title: 'Não foi possível carregar a agenda', description: 'Feche e abra o agendamento novamente.', variant: 'destructive' });
     } finally {
       setDataLoading(false);
     }
@@ -237,7 +214,8 @@ export function NewAppointmentModal({
         String(selectedProf.id),
         date,
         serviceDuration,
-        isUsuario
+        isUsuario,
+        selectedServiceId
       );
       if (res.success && res.data) {
         setBookingTimezone(res.timezone || 'America/Sao_Paulo');
@@ -279,7 +257,7 @@ export function NewAppointmentModal({
       const request = {
         professionalId: !selectedProf._isUsuario ? Number(selectedProf.id) : undefined,
         especialistaId: selectedProf._isUsuario ? Number(selectedProf.id) : undefined,
-        sdrId: selectedSdrId !== "none" ? Number(selectedSdrId) : undefined,
+        sdrId: !individual && selectedSdrId !== "none" ? Number(selectedSdrId) : undefined,
         clientId: initialLeadId ? null : Number(selectedClient),
         leadId: initialLeadId ? Number(initialLeadId) : null,
         serviceId: selectedServiceId ? Number(selectedServiceId) : null,
@@ -357,6 +335,7 @@ export function NewAppointmentModal({
 
         <div className="p-4 sm:p-8 space-y-4 sm:space-y-6">
           <div className="space-y-4">
+            {companyProfessionals.length > 1 && <>
             <div className="space-y-2">
               <Label className="text-sm font-semibold text-slate-700">
                 Especialista Responsável *
@@ -376,7 +355,9 @@ export function NewAppointmentModal({
                 </SelectContent>
               </Select>
             </div>
+            </>}
 
+            {!individual && sdrs.length > 0 && <>
             <div className="space-y-2">
               <Label className="text-sm font-semibold text-slate-700">
                 SDR Responsável (Opcional)
@@ -397,6 +378,7 @@ export function NewAppointmentModal({
                 </SelectContent>
               </Select>
             </div>
+            </>}
           </div>
 
           {/* Patient Selector */}

@@ -1,3 +1,4 @@
+import { clinicMode } from '../services/clinic-mode.js'
 import { integrationHttpClient } from '../services/integration-http.js'
 import { companyProfileSelect, getCompanyProfile } from '../services/company-profile.js'
 import { Router } from 'express'
@@ -47,6 +48,14 @@ function sanitizeCompanySecrets(company: any) {
 }
 
 // Obter empresa do profissional logado
+router.get('/my-company/mode', auth(), async (req, res, next) => {
+  try {
+    const companyId = await getRequestCompanyId(req)
+    if (!companyId) return res.status(404).json(createErrorResponse('Empresa não encontrada', 404))
+    res.json(createSuccessResponse({ companyId, ...await clinicMode(prisma, companyId) }))
+  } catch (error) { next(error) }
+})
+
 router.get('/my-company', auth(), async (req, res) => {
   try {
     const companyId = await getRequestCompanyId(req)

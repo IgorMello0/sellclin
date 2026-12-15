@@ -187,9 +187,10 @@ it('allows only owner-approved manual scale exceptions and still rejects a real 
   expect(db.appointment.create).toHaveBeenCalledOnce()
 })
 
-it('serializes an automatic confirmation against a manual reservation for the same specialist', async () => {
+it.each([8, null])('serializes a manual reservation against a bot confirmation for specialist %s or owner', async especialistaId => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now)
   const db = fixture()
+  if (!especialistaId) db.clinicBookingRules.findUnique.mockResolvedValue({ rules: individualRules() })
   const [slot] = await availableBotSlots(2, 5, day, config, db, now)
   let held = Promise.resolve()
   db.$transaction = async (fn: any) => {
@@ -205,7 +206,7 @@ it('serializes an automatic confirmation against a manual reservation for the sa
     return { ...data, id: 20 }
   })
   const conversation = { id: 11, companyId: 2 }
-  const request = { data: { companyId: 2, professionalId: 7, especialistaId: 8, serviceId: 5, startTime: hour('18:00'), endTime: hour('18:30') } }
+  const request = { data: { companyId: 2, professionalId: 7, especialistaId, serviceId: 5, startTime: hour('18:00'), endTime: hour('18:30') } }
   const manual = createAppointmentSafely(request, db)
   const automatic = db.$transaction((tx: any) => confirmBotAppointment(tx, conversation, slot, config))
   await expect(manual).resolves.toMatchObject({ id: 20 })
@@ -293,4 +294,41 @@ it('retries a transient error with the original event ID and stops after five at
   expect(new Set(send.mock.calls.map(([, request]) => request.headers['Idempotency-Key']))).toEqual(new Set(['appointment.confirmed:20']))
   expect(row.failedAt).toBeInstanceOf(Date)
   expect(row.payload).toEqual({})
+})
+
+function individualRules() {
+  return clinicBookingRulesSchema.parse({ ...rules, specialists: [], services: [],
+    ownerSchedule: { professionalId: 7, days: [1], includeUnlisted: true,
+      hours: [{ weekday: 1, time: { start: '18:00', end: '18:30' } }] } })
+}
+
+it('books directly with the owner, without an employee or synthetic specialist', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(now)
+  const db = fixture()
+  db.usuario.findMany.mockResolvedValue([])
+  db.clinicBookingRules.findUnique.mockResolvedValue({ rules: individualRules() })
+  const slots = await availableBotSlots(2, 5, day, config, db, now)
+  expect(slots).toHaveLength(1)
+  expect(slots[0]).toMatchObject({ professionalId: 7, specialistId: null, start: hour('18:00').toISOString() })
+  expect(await availableBotSlots(2, 5, day, config, db, now, 7)).toEqual([])
+  const result = await confirmBotAppointment(db, { id: 15, companyId: 2 }, slots[0], config)
+  expect(result).toMatchObject({ professionalId: 7, especialistaId: null, companyId: 2 })
+})
+
+it('keeps owner availability bounded by unit, procedure, opening hours and calendar', async () => {
+  const db = fixture()
+  const base = individualRules()
+  for (const change of [
+    { holidays: [day] }, { blocks: [{ start: hour('18:10').toISOString(), end: hour('18:20').toISOString() }] },
+    { services: [{ serviceId: 5, specialistIds: [] }] },
+    { ownerSchedule: { ...base.ownerSchedule, days: [2] } },
+    { ownerSchedule: { ...base.ownerSchedule, professionalId: 77 } },
+  ]) {
+    db.clinicBookingRules.findUnique.mockResolvedValue({ rules: { ...base, ...change } })
+    expect(await availableBotSlots(2, 5, day, config, db, now)).toEqual([])
+  }
+  db.clinicBookingRules.findUnique.mockResolvedValue({ rules: base })
+  db.empresa.findUnique.mockResolvedValue({ ownerId: 7, openHour: '08:00', closeHour: '18:15' })
+  expect(await availableBotSlots(2, 5, day, config, db, now)).toEqual([])
 })

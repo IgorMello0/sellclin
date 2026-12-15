@@ -17,7 +17,7 @@ import { clinicBotSchema, effectiveBotConfig } from '../services/bot-clinic-sett
 import { botIdentity } from '../services/bot-identity.js'
 import { flowSchema, flowTemplate, validateFlow } from '../services/bot-flow-definition.js'
 import { availableBotSlots, botCatalog, botSpecialists } from '../services/bot-agenda.js'
-import { defaultPeriods, loadBookingRules, periodSchema } from '../services/clinic-booking-rules.js'
+import { defaultPeriods, loadBookingRules, ownerProvides, periodSchema } from '../services/clinic-booking-rules.js'
 import { getAgendaSetup, saveAgendaRules } from './agenda-rules-handlers.js'
 
 export const router = Router()
@@ -70,16 +70,16 @@ router.get('/v2/agenda/catalogo', agendaLimit, async (req, res) => {
     botCatalog(companyId), botSpecialists(companyId), loadBookingRules(prisma, companyId),
     prisma.empresa.findUnique({ where: { id: companyId }, select: { openHour: true, closeHour: true } }),
   ])
-  const services = catalog.filter((service: { id: number }) => allowedBotService(config, service.id)).map((service: { id: number }) => {
+  const services = catalog.filter((service: { id: number }) => allowedBotService(config, service.id)).map((service: { id: number; professionalId: number }) => {
     const rule = rules?.services.find(item => item.serviceId === service.id)
-    return { ...service, specialistIds: rule?.specialistIds.filter(id => specialists.some((s: { id: number }) => s.id === id)) || [],
+    return { ...service, ...(rules && ownerProvides(rules, service.professionalId, service.id) ? { ownerAvailable: true } : {}), specialistIds: rule?.specialistIds.filter(id => specialists.some((s: { id: number }) => s.id === id)) || [],
       hours: rule?.hours ?? null, eligibility: rule?.eligibility ?? null, modalities: rule?.modalities ?? null, depositRequired: rule?.depositRequired ?? null }
   })
   const roster = specialists.map((s: { id: number; name: string }) => ({
     ...s, hours: rules?.specialists.find(member => member.specialistId === s.id)?.hours ?? null,
   }))
   return res.json(createSuccessResponse({ services, specialists: roster, hours: company, timezone: rules?.timezone || config.timezone,
-    periods: rules?.periods || defaultPeriods, workingDays: config.workingDays || [1, 2, 3, 4, 5], holidays: rules?.holidays || [] }))
+    periods: rules?.periods || defaultPeriods, workingDays: rules?.ownerSchedule && !specialists.length ? rules.ownerSchedule.days : config.workingDays || [1, 2, 3, 4, 5], holidays: rules?.holidays || [] }))
 })
 
 const rangeQuery = agendaQuery.extend({ through: z.string().date().optional(), fromTime: localClock.optional() })

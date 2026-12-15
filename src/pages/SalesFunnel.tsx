@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import React, { useState, useMemo, useRef } from 'react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -120,6 +121,7 @@ interface Lead {
 const initialLeads: Lead[] = [];
 
 const SalesFunnel = () => {
+  const { individual } = useClinicMode()
   const { professional, hasModuleAccess } = useAuth();
   const navigate = useNavigate();
   const allowAction = useActionPermission();
@@ -1762,7 +1764,7 @@ const SalesFunnel = () => {
                   onChange={(e) => setNewLeadData({...newLeadData, email: e.target.value})}
                 />
               </div>
-              {!(professional?.role?.toLowerCase() === 'sdr') && (
+              {!individual && !(professional?.role?.toLowerCase() === 'sdr') && (
                 <div className="space-y-2">
                   <Label htmlFor="sdr" className="text-xs font-bold uppercase tracking-widest text-slate-400">Atribuir a (SDR)</Label>
                   <Select value={newLeadData.sdrId} onValueChange={(val) => setNewLeadData({...newLeadData, sdrId: val})}>

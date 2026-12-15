@@ -49,6 +49,7 @@ beforeEach(() => {
       updateMany: vi.fn(async ({ where, data }: any) => { const items = configs.filter(c => matches(c,where)); items.forEach(c => Object.assign(c,data)); return { count: items.length } }),
       upsert: vi.fn(async ({ where, create, update }: any) => { const c = configs.find(c => c.agentId === where.agentId); if (c) Object.assign(c, update); else configs.push(create) }),
     },
+    professional: { findMany: vi.fn().mockResolvedValue([]) },
     empresa: { findUnique: vi.fn().mockResolvedValue({ whatsappProvider: 'meta' }) },
     conversa: { updateMany: vi.fn() }, botRun: { updateMany: vi.fn(), create: vi.fn(), aggregate: vi.fn().mockResolvedValue({}), findMany: vi.fn().mockResolvedValue([]) },
   })
@@ -70,7 +71,7 @@ it('protects the setup catalog and isolates operational edits without pausing a 
   expect((await call('/1/operacao', 'PATCH', operation)).status).toBe(403)
   expect((await call('/1/configuracao')).status).toBe(403)
   state.owner = true
-  expect((await call('/agenda/configuracao')).body.data).toEqual({ services: [], specialists: [], rules: null })
+  expect((await call('/agenda/configuracao')).body.data).toEqual({ services: [], specialists: [], rules: null, soleProvider: null })
   expect(state.db.catalogItem.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ companyId: 2 }) }))
   expect((await call('/3/operacao', 'PATCH', operation)).status).toBe(404)
   expect((await call('/1/operacao', 'PATCH', { ...operation, serviceIds: [99] })).status).toBe(400)

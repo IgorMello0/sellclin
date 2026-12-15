@@ -30,9 +30,17 @@ export default function AgendaRulesDialog({ businessHours }: { businessHours: { 
       const result = await appointmentsApi.getBookingSetup()
       if (!result.success) throw new Error(result.error?.message)
       const data = result.data as BookingSetup
-      setSetup({ ...data, rules: data.rules ?? {
+      const rules: BookingSetup['rules'] = data.rules ? { ...data.rules } : {
         timezone: 'America/Sao_Paulo', periods: defaultPeriods, specialists: [], services: [], holidays: [], blocks: [],
-      } })
+      }
+      if (data.soleProvider && data.soleProvider.id !== rules.ownerSchedule?.professionalId) {
+        rules.ownerSchedule = {
+          professionalId: data.soleProvider.id, days: [1, 2, 3, 4, 5],
+          includeUnlisted: !data.rules || (!rules.specialists.length && !rules.services.length),
+        }
+        setDirty(true)
+      }
+      setSetup({ ...data, rules })
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : 'Não foi possível carregar os horários da clínica.')
     } finally {
@@ -42,6 +50,10 @@ export default function AgendaRulesDialog({ businessHours }: { businessHours: { 
 
   async function save() {
     if (!setup || busy || !dirty || advancedRules !== null) return
+    if (setup.rules.ownerSchedule && !setup.rules.ownerSchedule.days.length) {
+      setError('Escolha pelo menos um dia de atendimento.')
+      return
+    }
     setBusy(true)
     setError('')
     try {

@@ -3,7 +3,7 @@ import { bookingInput, EMERGENCY_REPLY, externalAnswerClaimsOperation, groundedR
 import { botCatalog, botSpecialists, availableBotSlots } from './bot-agenda.js'
 import { prisma } from '../prisma.js'
 import { callBotWorkflow, type WorkflowHandoff } from './bot-n8n.js'
-import { defaultPeriods, loadBookingRules } from './clinic-booking-rules.js'
+import { defaultPeriods, loadBookingRules, ownerProvides } from './clinic-booking-rules.js'
 import { formatInTimeZone } from 'date-fns-tz'
 import { advanceBotFlow } from './bot-flow-runtime.js'
 import type { BotMedia } from './bot-media.js'
@@ -79,9 +79,9 @@ export async function prepareBotTurn(input: { agent: any; config: any; companyId
     capabilities: { qualification: Boolean(config.qualifyEnabled), booking: Boolean(config.bookingEnabled), handoff: true },
     ...(v2 && config.bookingEnabled && config.agendaTokenHash && agendaAccess(config).patientRead && input.mode === 'live' && input.conversationId
       ? { patientAgendaContext: issuePatientAgendaContext(companyId, agent.id, input.conversationId) } : {}),
-    qualificationFields: config.qualifyEnabled ? fields : [], services: v2 ? catalog.map((item: { id: number }) => {
+    qualificationFields: config.qualifyEnabled ? fields : [], services: v2 ? catalog.map((item: { id: number; professionalId: number }) => {
       const service = rules?.services.find(rule => rule.serviceId === item.id)
-      return { ...item, bookingRules: service ? { eligibility: service.eligibility, modalities: service.modalities, depositRequired: service.depositRequired } : null }
+      return { ...item, ...(rules && ownerProvides(rules, item.professionalId, item.id) ? { ownerAvailable: true } : {}), bookingRules: service ? { eligibility: service.eligibility, modalities: service.modalities, depositRequired: service.depositRequired } : null }
     }) : catalog,
     specialists: v2 ? specialists.map((s: { id: number; name: string }) => ({
       ...s, serviceIds: rules?.services.filter(r => r.specialistIds.includes(s.id) && catalog.some((item: { id: number }) => item.id === r.serviceId)).map(r => r.serviceId) || [],

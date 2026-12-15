@@ -1,3 +1,4 @@
+import { clinicRoster } from '../services/clinic-mode.js'
 import { Router } from 'express'
 import { createAppointmentSafely, updateAppointmentSafely, AppointmentConflict, AppointmentScheduleConflict, InvalidAppointmentRange, lockAppointmentResource } from '../services/appointment-booking.js'
 import { prisma } from '../prisma.js'
@@ -14,12 +15,18 @@ import { deleteAppointmentFromGoogle, syncAppointmentToGoogle } from '../service
 import { actionPermissions, hasActionPermission } from '../middleware/action-permissions.js'
 import { resolveOperationStage } from '../services/funnel-operations.js'
 import { stageBehavior } from '../utils/funnel-stages.js'
-import { loadBookingRules, localTime, validCalendarDate } from '../services/clinic-booking-rules.js'
+import { bookingRuleConflicts, loadBookingRules, localTime, validCalendarDate } from '../services/clinic-booking-rules.js'
 import { fromZonedTime } from 'date-fns-tz'
 import { getAgendaSetup, saveAgendaRules } from './agenda-rules-handlers.js'
 
 export const router = Router()
 router.use(auth(), actionPermissions('agendamentos'))
+router.get('/profissionais', requireModule('agendamentos'), async (req, res, next) => {
+  try {
+    const { professionals, specialists, sdrs } = await clinicRoster(prisma, req.user!.companyId!)
+    res.json(createSuccessResponse({ professionals, specialists, sdrs }))
+  } catch (error) { next(error) }
+})
 router.get('/regras', requireModule('agendamentos'), requireCompanyOwner(), getAgendaSetup)
 router.put('/regras', requireModule('agendamentos'), requireCompanyOwner(), saveAgendaRules)
 
@@ -224,7 +231,7 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
 
     const company = await prisma.empresa.findUnique({
       where: { id: req.user!.companyId! },
-      select: { openHour: true, closeHour: true }
+      select: { openHour: true, closeHour: true, ownerId: true }
     })
     if (!company) {
       return res.status(404).json(createErrorResponse('Clínica ativa não encontrada', 404))
@@ -278,6 +285,10 @@ router.get('/available-slots', auth(), requireModule('agendamentos'), async (req
       if (!Number.isFinite(+slotStart) || slotStart < now) {
         continue;
       }
+
+      if (rules?.ownerSchedule && isUsuario !== 'true' && parsedProfessionalId === company.ownerId &&
+          bookingRuleConflicts(rules, { professionalId: parsedProfessionalId, serviceId: Number(req.query.serviceId) || null,
+            startTime: slotStart, endTime: slotEnd }).length) continue
 
       // 2. Verifica conflito com qualquer agendamento existente
       const hasConflict = existingAppointments.some(apt => {
@@ -395,6 +406,21 @@ router.post('/', auth(), requireModule('agendamentos'), async (req, res) => {
         select: { id: true },
       })
       if (!service) return res.status(400).json(createErrorResponse('Serviço inválido para esta clínica', 400))
+    }
+    const mode = await clinicRoster(prisma, req.user!.companyId!)
+    if (especialistaId && !mode.specialists.some(member => member.id === Number(especialistaId))) {
+      return res.status(400).json(createErrorResponse('Escolha um especialista ativo desta clínica.', 400))
+    }
+    if (!especialistaId && (req.body.professionalId || !mode.specialists.some(member => member.id === finalEspecialistaId))) {
+      finalEspecialistaId = null
+    }
+    if (!sdrId && !mode.sdrs.some(member => member.id === finalSdrId)) finalSdrId = null
+    if (mode.soleProvider) {
+      if (especialistaId || professionalId !== mode.soleProvider.id) {
+        return res.status(400).json(createErrorResponse('Atualize a agenda e escolha um profissional ativo.', 400))
+      }
+      finalEspecialistaId = null
+      if (mode.individual) finalSdrId = null
     }
     if (finalSdrId) await assertUserBelongsToCompany(finalSdrId, req.user?.companyId)
     if (finalEspecialistaId) await assertUserBelongsToCompany(finalEspecialistaId, req.user?.companyId)

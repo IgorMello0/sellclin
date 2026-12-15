@@ -2,7 +2,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { prisma } from '../prisma.js'
 import { AppointmentConflict, assertAppointmentAvailable, lockAppointmentResource } from './appointment-booking.js'
 import type { Slot } from './bot-policy.js'
-import { activeServiceWhere, activeSpecialistWhere, bookingRuleConflicts, defaultPeriods, loadBookingRules, localTime, validCalendarDate, withinWindow, type BookingPeriod } from './clinic-booking-rules.js'
+import { activeServiceWhere, activeSpecialistWhere, ownerProvides, bookingRuleConflicts, defaultPeriods, loadBookingRules, localTime, validCalendarDate, withinWindow, type BookingPeriod } from './clinic-booking-rules.js'
 import { enqueueAppointmentConfirmed } from './bot-integration-events.js'
 import { agendaAccess, allowedBotService } from './bot-agenda-access.js'
 import type { BookingEligibility } from './bot-policy.js'
@@ -24,9 +24,9 @@ export async function availableBotSlots(companyId: number, serviceId: number, da
   if (day < today || +new Date(day) - +new Date(today) > 90 * 86400000) return []
   const weekday = new Date(day).getUTCDay()
   const days = Array.isArray(config.workingDays) ? config.workingDays : [1, 2, 3, 4, 5]
-  if (!days.includes(weekday)) return []
+  const teamDay = days.includes(weekday)
   const [company, catalog, specialists] = await Promise.all([
-    db.empresa.findUnique({ where: { id: companyId }, select: { openHour: true, closeHour: true } }),
+    db.empresa.findUnique({ where: { id: companyId }, select: { openHour: true, closeHour: true, ownerId: true } }),
     botCatalog(companyId, db),
     specialistId || rules ? botSpecialists(companyId, db) : [],
   ])
@@ -36,12 +36,17 @@ export async function availableBotSlots(companyId: number, serviceId: number, da
   const candidates: ({ id: number; name: string } | null)[] = rules || specialistId
     ? specialists.filter((s: { id: number }) => (!specialistId || s.id === specialistId) && (!rules || linked.includes(s.id)))
     : [null]
+  if (!teamDay) candidates.length = 0
+  if (rules && !specialistId && company.ownerId === service.professionalId &&
+      ownerProvides(rules, company.ownerId, serviceId) && rules.ownerSchedule?.days.includes(weekday)) {
+    candidates.push(null)
+  }
   if (!candidates.length) return []
   const start = localTime(day, company.openHour, zone)
   const close = localTime(day, company.closeHour, zone)
   if (!(start < close)) return []
-  const resource = candidates[0] === null ? { professionalId: service.professionalId, especialistaId: null }
-    : { especialistaId: candidates.length === 1 ? candidates[0].id : { in: candidates.map(s => s!.id) } }
+  const resources = candidates.map(s => s ? { especialistaId: s.id } : { professionalId: service.professionalId, especialistaId: null })
+  const resource = resources.length === 1 ? resources[0] : { OR: resources }
   const bookings = await db.appointment.findMany({ where: { companyId, ...resource,
     status: { not: 'cancelado' }, startTime: { lt: new Date(close) }, endTime: { gt: new Date(start) } }, select: { startTime: true, endTime: true, especialistaId: true } })
   const slots: Slot[] = []
@@ -53,8 +58,8 @@ export async function availableBotSlots(companyId: number, serviceId: number, da
     const endTime = new Date(end)
     const specialist = candidates.find(s => {
       if (exact && (exact.start !== startTime.toISOString() || exact.end !== endTime.toISOString() || exact.professionalId !== service.professionalId || (exact.specialistId ?? null) !== (s?.id ?? null))) return false
-      if (rules && bookingRuleConflicts(rules, { startTime, endTime, serviceId, especialistaId: s?.id }).length) return false
-      return !bookings.some((b: any) => (candidates.length === 1 || b.especialistaId === s?.id) && +new Date(b.startTime) < end && +new Date(b.endTime) > t)
+      if (rules && bookingRuleConflicts(rules, { startTime, endTime, serviceId, professionalId: service.professionalId, especialistaId: s?.id }).length) return false
+      return !bookings.some((b: any) => (candidates.length === 1 || (b.especialistaId ?? null) === (s?.id ?? null)) && +new Date(b.startTime) < end && +new Date(b.endTime) > t)
     })
     if (specialist === undefined) continue
     slots.push({ serviceId, professionalId: service.professionalId, specialistId: specialist?.id ?? null, ...(specialist ? { specialistName: specialist.name } : {}), start: startTime.toISOString(), end: endTime.toISOString(),

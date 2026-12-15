@@ -1,3 +1,4 @@
+import { ClinicModeProvider } from './contexts/ClinicMode'
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -79,6 +80,7 @@ const App = () => ['/sellclin-admin', '/primeiro-acesso'].includes(window.locati
     <ThemeProvider>
       <LayoutProvider>
         <AuthProvider>
+          <ClinicModeProvider>
           <TooltipProvider>
             <Toaster />
             <Sonner />
@@ -160,6 +162,7 @@ const App = () => ['/sellclin-admin', '/primeiro-acesso'].includes(window.locati
               </Suspense>
             </BrowserRouter>
           </TooltipProvider>
+          </ClinicModeProvider>
         </AuthProvider>
       </LayoutProvider>
     </ThemeProvider>

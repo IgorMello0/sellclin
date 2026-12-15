@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import AtendimentoSettings from './N8nSettings';
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -1954,9 +1955,10 @@ const Settings = () => {
     },
   ];
 
+  const { individual } = useClinicMode()
   const visibleSections = settingsSections
     .map(section => ({ ...section, items: section.items.filter(item =>
-      (item.key !== 'atendimento' || canUseWhatsApp) && (!item.ownerOnly || isOwner || delegated[item.key as keyof typeof delegated])) }))
+      (item.key !== 'lead_routing' || !individual) && (item.key !== 'atendimento' || canUseWhatsApp) && (!item.ownerOnly || isOwner || delegated[item.key as keyof typeof delegated])) }))
     .filter(section => section.items.length > 0);
 
   const allItems = visibleSections.flatMap(section => section.items);

@@ -734,7 +734,17 @@ export const usuariosApi = {
 }
 
 // Agendamentos
+type AgendaMember = { id: number; name: string }
 export const appointmentsApi = {
+  getRoster: async () => {
+    const result = await apiRequest<{ professionals: AgendaMember[]; specialists: AgendaMember[]; sdrs: AgendaMember[] }>('/agendamentos/profissionais')
+    if (!result.success || !result.data) throw new Error('Não foi possível carregar a equipe da agenda.')
+    const { professionals, specialists, sdrs } = result.data
+    return { sdrs, providers: [
+      ...professionals.map(p => ({ ...p, _isUsuario: false, _selectionKey: 'professional:' + p.id })),
+      ...specialists.map(p => ({ ...p, _isUsuario: true, _selectionKey: 'user:' + p.id })),
+    ] }
+  },
   getBookingSetup: async () => apiRequest<unknown>('/agendamentos/regras'),
   saveBookingRules: async (rules: unknown) => apiRequest<unknown>('/agendamentos/regras', { method: 'PUT', body: JSON.stringify(rules) }),
   getAll: async (params?: { page?: number; pageSize?: number; professionalId?: number; isUsuario?: boolean; clientId?: number; status?: string }) => {
@@ -754,8 +764,9 @@ export const appointmentsApi = {
     const query = new URLSearchParams({ professionalId, startTime, endTime })
     return apiRequest<any>(`/agendamentos/check-availability?${query.toString()}`)
   },
-  getAvailableSlots: async (professionalId: string, date: string, durationMinutes: number, isUsuario?: boolean) => {
+  getAvailableSlots: async (professionalId: string, date: string, durationMinutes: number, isUsuario?: boolean, serviceId?: string) => {
     const query = new URLSearchParams({ professionalId, date, durationMinutes: durationMinutes.toString() })
+    if (serviceId) query.set("serviceId", serviceId)
     if (isUsuario) {
       query.append('isUsuario', 'true')
     }
@@ -917,6 +928,7 @@ export type LeadRoutingMode = 'manual' | 'automatic_equal' | 'semi_automatic'
 export type LeadRoutingSettings = { mode: LeadRoutingMode; sdrs: { id: number; name: string; weight: number }[] }
 
 export const empresasApi = {
+  getMode: async () => apiRequest<{ companyId: number; individual: boolean; soleProvider: { id: number; name: string } | null }>('/empresas/my-company/mode'),
   getMyCompany: async () => apiRequest<any>('/empresas/my-company'),
   getLeadRouting: async () => apiRequest<LeadRoutingSettings>('/empresas/my-company/lead-routing'),
   saveLeadRouting: async (data: { mode: LeadRoutingMode; weights?: Record<number, number> }) =>

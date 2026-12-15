@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Dialog,
@@ -38,6 +39,7 @@ export function ProposalDialog({
   editingProposal,
   targetType = 'lead'
 }: ProposalDialogProps) {
+  const { individual } = useClinicMode()
   const { toast } = useToast();
   const allowAction = useActionPermission();
   const [allProfessionals, setAllProfessionals] = useState<any[]>([]);
@@ -166,7 +168,7 @@ export function ProposalDialog({
         return;
       }
 
-      if (specialists.length > 0 && !proposal.specialist) {
+      if (!individual && specialists.length > 0 && !proposal.specialist) {
         toast({ 
           title: `Erro ao salvar proposta #${i + 1}`, 
           description: "Selecione o Especialista responsável.", 
@@ -175,7 +177,7 @@ export function ProposalDialog({
         return;
       }
 
-      if (closers.length > 0 && !proposal.salesperson) {
+      if (!individual && closers.length > 0 && !proposal.salesperson) {
         toast({ 
           title: `Erro ao salvar proposta #${i + 1}`, 
           description: "Selecione o Vendedor / Closer responsável.", 
@@ -184,7 +186,7 @@ export function ProposalDialog({
         return;
       }
 
-      if (sdrs.length > 0 && !proposal.sdr) {
+      if (!individual && sdrs.length > 0 && !proposal.sdr) {
         toast({ 
           title: `Erro ao salvar proposta #${i + 1}`, 
           description: "Selecione o SDR responsável.", 
@@ -201,9 +203,9 @@ export function ProposalDialog({
         title: proposalData.title || `Proposta para ${lead.name} (${index + 1})`,
         value: parseCurrency(proposalData.value),
         validUntil: proposalData.validUntil || new Date(Date.now() + 7 * 86400000).toISOString(),
-        salespersonId: proposalData.salesperson ? Number(proposalData.salesperson) : null,
-        specialistId: proposalData.specialist ? Number(proposalData.specialist) : null,
-        sdrId: proposalData.sdr ? Number(proposalData.sdr) : null,
+        salespersonId: (!individual || editingProposal) && proposalData.salesperson ? Number(proposalData.salesperson) : null,
+        specialistId: (!individual || editingProposal) && proposalData.specialist ? Number(proposalData.specialist) : null,
+        sdrId: (!individual || editingProposal) && proposalData.sdr ? Number(proposalData.sdr) : null,
         tags: proposalData.tags,
         treatment: proposalData.treatment?.trim() || null,
         justification: proposalData.justification || null,
@@ -316,6 +318,7 @@ export function ProposalDialog({
                       </div>
                     </div>
 
+                    {!individual && <>
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <Label className="text-xs font-bold uppercase tracking-widest text-slate-400">Vendedor / Consultor</Label>
@@ -358,6 +361,7 @@ export function ProposalDialog({
                         </Select>
                       </div>
                     </div>
+                    </>}
 
                     {isLowerValue && (
                       <div className="space-y-4 p-4 bg-orange-50 rounded-2xl border border-orange-100 animate-in fade-in slide-in-from-top-2">
@@ -375,6 +379,7 @@ export function ProposalDialog({
                   </div>
 
                   <div className="space-y-6">
+                    {!individual && <>
                     <div className="space-y-2">
                       <Label className="text-xs font-bold uppercase tracking-widest text-slate-400">Profissional Especialista</Label>
                       <Select 
@@ -395,6 +400,7 @@ export function ProposalDialog({
                         </SelectContent>
                       </Select>
                     </div>
+                    </>}
 
                     <div className="space-y-3">
                       <Label className="text-xs font-bold uppercase tracking-widest text-slate-400">Tags da Proposta (Serviços)</Label>
@@ -493,6 +499,7 @@ export function ProposalDialog({
                   {specialists.find(s => s.id.toString() === p.specialist)?.name || '-'}
                 </span>
               </div>
+              {!individual && <>
               <div className="flex justify-between items-center border-b border-slate-50 pb-3">
                 <span className="text-xs font-bold text-slate-400 uppercase">Closer</span>
                 <span className="text-sm font-medium text-slate-700">
@@ -505,6 +512,7 @@ export function ProposalDialog({
                   {sdrs.find(s => s.id.toString() === p.sdr)?.name || '-'}
                 </span>
               </div>
+              </>}
             </div>
           ))}
         </div>

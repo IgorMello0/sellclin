@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -40,6 +41,7 @@ export interface LeadDossierModalProps {
 }
 
 export const LeadDossierModal = ({ lead: initialLead, open, onOpenChange, onUpdate, professional, services, funnelList = [] }: LeadDossierModalProps) => {
+  const { individual } = useClinicMode()
   const { toast } = useToast();
   const allowAction = useActionPermission();
   const [selectedLead, setSelectedLead] = useState<any>(initialLead);
@@ -629,6 +631,7 @@ export const LeadDossierModal = ({ lead: initialLead, open, onOpenChange, onUpda
                         <p className="text-sm font-bold text-secondary">{selectedLead.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
                       </div>
 
+                      {!individual && <>
                       <hr className="border-slate-100 my-2 w-full" />
                       <div className="space-y-3 w-full">
                         <div className="space-y-1">
@@ -689,6 +692,7 @@ export const LeadDossierModal = ({ lead: initialLead, open, onOpenChange, onUpda
                           </Select>
                         </div>
                       </div>
+                      </>}
 
                       <Button 
                         variant="ghost" 

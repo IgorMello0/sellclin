@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { format, addDays, startOfWeek, endOfWeek, eachDayOfInterval, isSameDay, addWeeks, subWeeks, startOfMonth, endOfMonth, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { appointmentsApi, professionalsApi, usuariosApi, empresasApi } from '@/lib/api';
+import { appointmentsApi, empresasApi } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { NewAppointmentModal } from '@/components/NewAppointmentModal';
 import { AppointmentQuickView } from '@/components/AppointmentQuickView';
@@ -82,33 +82,12 @@ const Appointments = () => {
 
   const loadProfessionals = async () => {
     try {
-      const [profRes, usrRes, companyRes] = await Promise.all([
-        professionalsApi.getAll({ pageSize: 50 }),
-        usuariosApi.getAll({ pageSize: 100 }),
+      const [roster, companyRes] = await Promise.all([
+        appointmentsApi.getRoster(),
         empresasApi.getMyCompany(),
       ]);
       
-      let allProfs: any[] = [];
-      if (profRes.success && profRes.data) {
-        allProfs = profRes.data.map((item: any) => ({
-          ...item,
-          _isUsuario: false,
-          _selectionKey: `professional:${item.id}`,
-        }));
-      }
-      
-      if (usrRes.success && usrRes.data) {
-        const medics = usrRes.data.filter((u: any) => {
-          if (u.isActive === false) return false;
-          if (u.role?.isSpecialist) return true;
-          const role = (u.role?.name || u.role || '').toLowerCase();
-          return role.includes('medico') || role.includes('médico') || role.includes('doutor') || role.includes('especialista');
-        });
-        
-        medics.forEach((m: any) => {
-          allProfs.push({ ...m, _isUsuario: true, _selectionKey: `user:${m.id}` });
-        });
-      }
+      const allProfs = roster.providers
       if (companyRes.success && companyRes.data) {
         setAgendaOwner({ id: companyRes.data.id, ownerId: companyRes.data.ownerId });
         setBusinessHours({
@@ -128,11 +107,15 @@ const Appointments = () => {
   };
 
   useEffect(() => { 
+    listRequest.current++
+    setAppointments([])
+    setSelectedProfFilter('')
+    setProfessionalsList([])
     loadProfessionals();
-  }, []);
+  }, [professional?.companyId]);
 
   useEffect(() => {
-    if (professionalsList.length > 0 && !selectedProfFilter) {
+    if (professionalsList.length > 0 && !professionalsList.some(p => p._selectionKey === selectedProfFilter)) {
       const loggedType = localStorage.getItem('userType');
       const defaultProf = professional && professionalsList.find(item =>
         item.id.toString() === professional.id?.toString()

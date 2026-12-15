@@ -22,8 +22,8 @@ async function checkManualBooking(tx: any, item: any, options?: ManualBooking) {
     options?.toOwnerFromCalendar ? 'Escolha um horário a partir de hoje.' : 'Escolha um horário futuro.',
   )
   const company = await tx.empresa.findUnique({ where: { id: item.companyId }, select: { ownerId: true, openHour: true, closeHour: true } })
-  const ownerCalendar = options?.toOwnerFromCalendar && !item.especialistaId && company?.ownerId === item.professionalId
-  const issues = bookingRuleConflicts(rules, item).filter(code => !ownerCalendar || code !== 'specialist_schedule')
+  const ownerCalendar = !rules.ownerSchedule && options?.toOwnerFromCalendar && !item.especialistaId && company?.ownerId === item.professionalId
+  const issues = bookingRuleConflicts(rules, { ...item, professionalId: company?.ownerId === item.professionalId ? item.professionalId : null }).filter(code => !ownerCalendar || code !== 'specialist_schedule')
   const day = formatInTimeZone(item.startTime, rules.timezone, 'yyyy-MM-dd')
   if (!company || !withinWindow(+item.startTime, +item.endTime, day, rules.timezone, { start: company.openHour, end: company.closeHour })) issues.push('clinic_hours')
   if (!issues.length) return false

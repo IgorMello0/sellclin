@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -376,6 +377,7 @@ function AudioDraftPlayer({ url }: { url: string }) {
 
 const Conversations = () => {
   const { toast } = useToast();
+  const { individual } = useClinicMode()
   const { professional, hasModuleAccess } = useAuth();
   const [searchParams] = useSearchParams();
   const requestedConversationId = Number(searchParams.get('conversationId')) || undefined;
@@ -1307,6 +1309,7 @@ const Conversations = () => {
 
           {selected && (
             <div className="space-y-7 px-6 py-6">
+              {!individual && <>
               <section aria-labelledby="conversation-owner-title">
                 <div className="mb-3 flex items-center gap-2">
                   <User className="h-4 w-4 text-orange-500" />
@@ -1333,6 +1336,7 @@ const Conversations = () => {
                   </SelectContent>
                 </Select>
               </section>
+              </>}
 
               <section aria-labelledby="conversation-labels-title">
                 <div className="mb-3 flex items-center gap-2">

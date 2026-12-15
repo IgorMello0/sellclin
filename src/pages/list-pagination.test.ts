@@ -11,7 +11,7 @@ it('preserves the SDR on edit and restores automatic assignment for a new lead',
   const end = source.indexOf('  const confirmDelete =', start);
   const api = { update: vi.fn().mockResolvedValue({ success: true }), create: vi.fn().mockResolvedValue({ success: true }) };
   const context = vm.createContext({
-    professional: { id: '1' }, formData: {}, editingLead: null, leadsApi: api,
+    individual: false, professional: { id: '1' }, formData: {}, editingLead: null, leadsApi: api,
     setFormData: (value: unknown) => { context.formData = value; },
     setEditingLead: (value: unknown) => { context.editingLead = value; },
     setIsDialogOpen: vi.fn(), toast: vi.fn(), loadLeads: vi.fn(),

@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import { useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -86,6 +87,7 @@ export function FunnelCard({
   quickStatuses,
   contactCadence
 }: FunnelCardProps) {
+  const { individual } = useClinicMode()
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
 
@@ -141,7 +143,7 @@ export function FunnelCard({
               <span className="material-symbols-outlined text-[12px] text-emerald-500 shrink-0">chat</span>
               <p className="text-[10px] text-slate-500 font-bold tracking-tight truncate">{lead.phone}</p>
             </div>
-            {(!lead.sdrId || !lead.closerId || !lead.especialistaId) && (
+            {!individual && (!lead.sdrId || !lead.closerId || !lead.especialistaId) && (
               <div className="flex items-center gap-1.5 mt-2 mb-1 flex-wrap">
                 {!lead.sdrId && (
                   <div title="Sem SDR atribuído" className="flex items-center justify-center bg-amber-50 border border-amber-200 px-1 py-[1px] rounded-md shrink-0 shadow-sm cursor-help">

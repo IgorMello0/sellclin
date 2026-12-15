@@ -78,6 +78,16 @@
   },
   {
     "method": "GET",
+    "path": "/api/agendamentos/profissionais",
+    "source": "server/routes/appointments.ts",
+    "guards": [
+      "auth()",
+      "actionPermissions('agendamentos')",
+      "requireModule('agendamentos')"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/api/agendamentos/regras",
     "source": "server/routes/appointments.ts",
     "guards": [
@@ -1105,6 +1115,14 @@
     "guards": [
       "auth()",
       "requireCompanyOwner()"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/empresas/my-company/mode",
+    "source": "server/routes/empresas.ts",
+    "guards": [
+      "auth()"
     ]
   },
   {

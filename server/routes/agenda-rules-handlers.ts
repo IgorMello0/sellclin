@@ -1,3 +1,4 @@
+import { clinicMode } from '../services/clinic-mode.js'
 import type { Request, Response } from 'express'
 import { prisma } from '../prisma.js'
 import { lockAppointmentResource } from '../services/appointment-booking.js'
@@ -7,10 +8,10 @@ import { createErrorResponse, createSuccessResponse } from '../utils/response.js
 
 export async function getAgendaSetup(req: Request, res: Response) {
   const companyId = req.user!.companyId!
-  const [services, specialists, rules] = await Promise.all([
-    botCatalog(companyId), botSpecialists(companyId), loadBookingRules(prisma, companyId),
+  const [services, specialists, rules, mode] = await Promise.all([
+    botCatalog(companyId), botSpecialists(companyId), loadBookingRules(prisma, companyId), clinicMode(prisma, companyId),
   ])
-  res.json(createSuccessResponse({ services, specialists, rules }))
+  res.json(createSuccessResponse({ services, specialists, rules, soleProvider: mode.soleProvider }))
 }
 
 export async function saveAgendaRules(req: Request, res: Response) {

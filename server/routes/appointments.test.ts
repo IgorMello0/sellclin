@@ -40,6 +40,9 @@ async function call(method: 'post' | 'put', path: '/' | '/:id', body: any) {
 }
 
 beforeEach(() => {
+  state.db.empresa = { findUnique: vi.fn().mockResolvedValue({ ownerId: 7 }) }
+  state.db.professional = { findMany: vi.fn().mockResolvedValue([{ id: 7, name: 'Titular' }]) }
+  state.db.usuario = { findMany: vi.fn().mockResolvedValue([]) }
   state.db.$transaction = (fn: any) => fn(state.db)
   state.db.$queryRaw = vi.fn().mockResolvedValue([{ id: 2 }])
   state.db.appointment = {
@@ -135,4 +138,28 @@ it('keeps a concurrent lead move when completing a copied appointment', async ()
   expect(state.db.lead.update).toHaveBeenCalledWith({
     where: { id: 44 }, data: { attendedAt: expect.any(Date), isScheduled: true },
   })
+})
+
+it('defaults to the owner, ignores stale lead assignments and syncs the appointment once', async () => {
+  const { syncAppointmentToGoogle } = await import('../services/google-calendar.js')
+  state.db.lead.findFirst = vi.fn().mockResolvedValue({ id: 12, sdrId: 20, closerId: 21 })
+  state.db.appointment.create.mockImplementation(({ data }: any) => ({ ...data, id: 91 }))
+  const res = await call('post', '/', { leadId: 12, startTime: current.startTime.toISOString(), endTime: current.endTime.toISOString() })
+  expect(res.code).toBe(201)
+  expect(res.result.data).toMatchObject({ professionalId: 7, companyId: 2, sdrId: null, especialistaId: null })
+  expect(syncAppointmentToGoogle).toHaveBeenCalledWith(91)
+})
+
+it('distinguishes a receptionist from a provider and limits access to active verified members of this branch', async () => {
+  const { clinicMode } = await import('../services/clinic-mode.js')
+  expect(await clinicMode(state.db, 2)).toMatchObject({ individual: true, soleProvider: { id: 7 } })
+  expect(state.db.usuario.findMany.mock.calls[0][0].where).toEqual({ isActive: true, emailVerified: true, OR: [
+    { companyAccess: { some: { companyId: 2, isActive: true } } },
+    { companyId: 2, companyAccess: { none: {} } },
+  ] })
+  const member = { id: 8, companyId: 9, role: { isSpecialist: true }, companyAccess: [{ role: { isSpecialist: false } }] }
+  state.db.usuario.findMany.mockResolvedValue([member])
+  expect(await clinicMode(state.db, 2)).toMatchObject({ individual: false, soleProvider: { id: 7 } })
+  member.companyAccess[0].role.isSpecialist = true
+  expect(await clinicMode(state.db, 2)).toEqual({ individual: false, soleProvider: null })
 })

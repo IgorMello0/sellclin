@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import type { ClinicBookingRules } from '../../server/services/clinic-booking-rules'
 
 export type BookingSetup = {
+  soleProvider?: { id: number; name: string } | null
   services: { id: number; name: string; durationMinutes: number | null }[]
   specialists: { id: number; name: string }[]
   rules: ClinicBookingRules
@@ -28,6 +29,10 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
   const [block, setBlock] = useState({ start: '', end: '' })
   const [blockError, setBlockError] = useState('')
   const { rules, services, specialists } = setup
+  const owner = rules.ownerSchedule
+  const updateOwner = (fields: Partial<NonNullable<typeof owner>>) => {
+    if (owner) changeRules({ ...rules, ownerSchedule: { ...owner, ...fields } })
+  }
   const specialist = specialists.find(item => item.id === professional) ?? specialists[0]
   const hours = rules.specialists.find(item => item.specialistId === specialist?.id)?.hours ?? []
 
@@ -62,6 +67,51 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
   }
 
   return <div className="space-y-6">
+    {owner && <fieldset className="space-y-3" disabled={disabled}>
+      <legend className="mb-2 font-semibold">Meus dias de atendimento</legend>
+      <div className="flex flex-wrap gap-2">
+        {week.map(([day, label]) => <button key={day} type="button" aria-pressed={owner.days.includes(day)}
+          className="min-h-11 rounded-lg border px-3 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+          onClick={() => updateOwner({ days: owner.days.includes(day) ? owner.days.filter(d => d !== day) : [...owner.days, day] })}>
+          {label}
+        </button>)}
+      </div>
+      <details className="rounded-xl border p-3">
+        <summary className="cursor-pointer text-sm font-medium">Intervalos e horários diferentes</summary>
+        {week.filter(([day]) => owner.days.includes(day)).map(([day, label]) => {
+          const custom = owner.hours ?? []
+          return <div key={day} className="mt-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              {label}
+              <Button variant="outline" size="sm" onClick={() => updateOwner({ hours: [...custom,
+                { weekday: day, time: { start: businessHours.openHour, end: businessHours.closeHour } }] })}>
+                <Plus className="mr-1 size-4" />Faixa de horário
+              </Button>
+            </div>
+            {!custom.some(h => h.weekday === day) && <p className="text-xs text-muted-foreground">Segue o horário da clínica</p>}
+            {custom.map((item, index) => item.weekday === day && <div key={index} className="flex flex-wrap items-center gap-2">
+              {(['start', 'end'] as const).map(key => <Input className="w-32" key={key} type="time"
+                aria-label={label + (key === 'start' ? ' início' : ' fim')} value={item.time[key]}
+                onChange={e => updateOwner({ hours: custom.map((h, i) => i === index ? { ...h, time: { ...h.time, [key]: e.target.value } } : h) })} />)}
+              <Button variant="ghost" size="icon" aria-label={'Remover faixa de ' + label}
+                onClick={() => updateOwner({ hours: custom.filter((_, i) => i !== index) })}><Trash2 className="size-4" /></Button>
+            </div>)}
+          </div>
+        })}
+      </details>
+      {setup.soleProvider && <details className="rounded-xl border p-3" open={!owner.includeUnlisted || undefined}>
+        <summary className="cursor-pointer text-sm font-medium">Serviços que atendo</summary>
+        {services.map(service => {
+          const rule = rules.services.find(r => r.serviceId === service.id)
+          return <label className="flex min-h-11 items-center gap-3 text-sm" key={service.id}>
+            <input type="checkbox" checked={rule ? !!rule.ownerEnabled : owner.includeUnlisted}
+              onChange={e => setService({ serviceId: service.id, specialistIds: [], ...rule, ownerEnabled: e.target.checked })} />
+            {service.name}
+          </label>
+        })}
+      </details>}
+    </fieldset>}
+    {!setup.soleProvider && <>
     <fieldset className="space-y-3" disabled={disabled}>
       <legend className="mb-2 font-semibold">Quem atende cada serviço</legend>
       {!services.length && <p className="text-sm text-muted-foreground">Nenhum serviço ativo. Cadastre os serviços nas configurações da clínica.</p>}
@@ -76,8 +126,9 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
               return windows.some(window => window.weekday === weekday &&
                 Math.min(minutes(time.end), minutes(window.time.end)) - Math.max(minutes(time.start), minutes(window.time.start)) >= duration)
             })))
+          const ownerLinked = owner && (rules.services.includes(rule) ? !!rule.ownerEnabled : owner.includeUnlisted)
           const issue = duration < 5 || duration > 480 ? 'Confira a duração no cadastro do serviço'
-            : !linked.length ? 'Vincule pelo menos um profissional'
+            : ownerLinked ? '' : !linked.length ? 'Vincule pelo menos um profissional'
             : !eligible ? 'Cadastre horários que comportem a duração do serviço' : ''
           return <div key={service.id} className="space-y-2 rounded-xl border bg-card p-4">
             <div className="flex min-h-10 items-center gap-3 text-sm">
@@ -89,9 +140,12 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
             {rule.eligibility && <p className="text-sm text-muted-foreground">A partir de {rule.eligibility.minimumAge} anos{rule.eligibility.guardianForMinors ? ' · Menores precisam de acompanhante' : ''}</p>}
             <details>
               <summary className="cursor-pointer py-2 text-sm font-medium">Escolher profissionais</summary>
+              {owner && <label className="flex min-h-10 items-center gap-3 text-sm">
+                <input type="checkbox" checked={!!ownerLinked} onChange={e => setService({ ...rule, ownerEnabled: e.target.checked })} />Minha agenda
+              </label>}
               {specialists.map(item => <label key={item.id} className="flex min-h-10 items-center gap-3 text-sm">
                 <input type="checkbox" className="size-4 accent-primary" checked={rule.specialistIds.includes(item.id)}
-                  onChange={e => setService({ ...rule, specialistIds: e.target.checked ? [...rule.specialistIds, item.id] : rule.specialistIds.filter(id => id !== item.id) })} />
+                  onChange={e => setService({ ...rule, ownerEnabled: ownerLinked, specialistIds: e.target.checked ? [...rule.specialistIds, item.id] : rule.specialistIds.filter(id => id !== item.id) })} />
                 {item.name}
               </label>)}
               {!specialists.length && <p className="text-sm text-muted-foreground">Cadastre um especialista nas configurações da clínica.</p>}
@@ -128,6 +182,7 @@ export default function AgendaSetup({ setup, changeRules, businessHours, disable
         </div>
       </> : <p className="text-sm text-muted-foreground">Cadastre um especialista para definir os horários.</p>}
     </fieldset>
+    </>}
     <fieldset className="space-y-3" disabled={disabled}>
       <legend className="mb-2 font-semibold">Feriados e dias sem atendimento</legend>
       <div className="flex flex-wrap gap-2">

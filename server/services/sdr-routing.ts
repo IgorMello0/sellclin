@@ -6,9 +6,9 @@ type RoutingDatabase = {
 }
 
 export const activeSdrWhere = (companyId: number) => ({
-  isActive: true, OR: [
+  isActive: true, emailVerified: true, OR: [
     { companyAccess: { some: { companyId, isActive: true, OR: [{ role: { isSDR: true } }, { roleId: null, user: { companyId, role: { isSDR: true } } }] } } },
-    { companyId, role: { isSDR: true }, companyAccess: { none: { companyId } } },
+    { companyId, role: { isSDR: true }, companyAccess: { none: {} } },
   ],
 })
 

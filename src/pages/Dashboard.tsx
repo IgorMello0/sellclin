@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, List } from 'lucide-react';
@@ -16,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 
 const Dashboard = () => {
+  const { individual } = useClinicMode()
   const { professional, hasPermission } = useAuth();
   const showBilling = hasPermission('dashboard', 'verFaturamento');
   const companyId = professional?.companyId;
@@ -248,7 +250,7 @@ const Dashboard = () => {
             )}
           </div>
 
-          {(sdrs.length > 0 || closers.length > 0) && (
+          {!individual && (sdrs.length > 0 || closers.length > 0) && (
             <Popover>
               <div className="relative">
                 <PopoverTrigger asChild>

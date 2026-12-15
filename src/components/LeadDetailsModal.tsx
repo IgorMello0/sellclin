@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,7 @@ import { ProposalViewer } from "@/components/ProposalViewer";
 
 export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, allStages }) {
   const { toast } = useToast();
+  const { individual } = useClinicMode()
   const { professional } = useAuth();
   const [selectedLead, setSelectedLead] = useState(lead);
   
@@ -788,6 +790,7 @@ export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, all
 
 
 
+                      {!individual && <>
                       <hr className="border-slate-100 my-2 w-full" />
                       <div className="space-y-3 w-full">
                         <div className="space-y-1">
@@ -848,6 +851,7 @@ export function LeadDetailsModal({ lead, isOpen, onClose, onUpdate, funnels, all
                           </Select>
                         </div>
                       </div>
+                      </>}
 
                     </div>
                   </div>

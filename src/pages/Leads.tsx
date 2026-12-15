@@ -1,3 +1,4 @@
+import { useClinicMode } from '@/contexts/ClinicMode'
 import { loadAllPages } from '@/lib/funnel';
 import { stageBehavior } from '../../server/utils/funnel-stages';
 import { useState, useEffect, useRef } from 'react';
@@ -95,6 +96,7 @@ const Leads = () => {
   });
   const { toast } = useToast();
   const isMobile = useIsMobile();
+  const { individual } = useClinicMode()
   const { professional } = useAuth();
   const allowAction = useActionPermission();
   const navigate = useNavigate();
@@ -417,7 +419,7 @@ const Leads = () => {
         value: parseFloat(formData.value) || 0,
         origin: formData.origin || 'Direto',
         status: formData.status,
-        sdrId: editingLead ? (formData.sdrId ? Number(formData.sdrId) : null) : formData.sdrId,
+        ...(!individual && { sdrId: editingLead ? (formData.sdrId ? Number(formData.sdrId) : null) : formData.sdrId }),
         tags: formData.tags
       };
 
@@ -624,7 +626,7 @@ const Leads = () => {
                           </SelectContent>
                         </Select>
                       </div>
-                      {!(professional?.role?.toLowerCase() === 'sdr') && (
+                      {!individual && !(professional?.role?.toLowerCase() === 'sdr') && (
                         <div className="space-y-2">
                           <Label className="text-xs font-bold text-slate-400 uppercase tracking-widest">SDR</Label>
                           <Select value={formData.sdrId || "unassigned"} onValueChange={(val) => setFormData({...formData, sdrId: val === "unassigned" ? "" : val})}>
@@ -841,6 +843,7 @@ const Leads = () => {
                       <span className="material-symbols-outlined text-base">delete_sweep</span>
                       <span className="hidden sm:inline">Apagar ({selectedIds.length})</span>
                     </Button>
+                    {!individual && <>
                     <Button
                       onClick={() => setIsAssignSdrDialogOpen(true)}
                       variant="outline"
@@ -859,6 +862,7 @@ const Leads = () => {
                       <span className="material-symbols-outlined text-base">handshake</span>
                       <span className="hidden sm:inline">Closer</span>
                     </Button>
+                    </>}
                   </>
                 )}
 
