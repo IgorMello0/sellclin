@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import React, { useState, useMemo, useRef } from 'react';
 import { clsx, type ClassValue } from 'clsx';
@@ -1132,8 +1133,7 @@ const SalesFunnel = () => {
       {/* Header & Funnel Switcher */}
       <div className="flex flex-col gap-4 sm:gap-6">
         <div className="min-h-[64px] flex flex-col justify-center">
-          <h2 className="text-xl sm:text-3xl font-extrabold text-primary font-headline tracking-tight">Comercial</h2>
-          <p className="text-on-surface-variant text-xs sm:text-sm mt-1">Gerencie seus leads e funis de vendas.</p>
+          <PageTitle>Comercial</PageTitle>
         </div>
 
         {/* Row container for Tabs and Actions */}

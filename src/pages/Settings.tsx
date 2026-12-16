@@ -1,7 +1,9 @@
+import { ActionBar, PageTitle, StatusPill, PanelState, ToggleRow } from '@/components/ui/workspace';
+import { UserRound, LockKeyhole, Bell, Bot, Building2, BriefcaseMedical, UsersRound, Stethoscope, BadgeCheck, Hospital, Columns3, Timer, Tag as TagIcon, Share2, Route as RouteIcon, Percent, Banknote, PencilLine } from 'lucide-react';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import AtendimentoSettings from './N8nSettings';
 import React, { useState, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 import { Button } from '@/components/ui/button';
@@ -62,6 +64,8 @@ const ServicosView = () => {
   const [services, setServices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
+  const [serviceId,setServiceId] = useState<number | null>(null);
+  const [savingService,setSavingService] = useState(false);
   const [newService, setNewService] = useState({ name: '', price: '', durationMinutes: '30' });
 
   const loadServices = async () => {
@@ -78,28 +82,31 @@ const ServicosView = () => {
   useEffect(() => { void loadServices(); }, []);
 
   const handleSave = async () => {
-    if (!newService.name || !newService.price) {
-      toast({ title: 'Aviso', description: 'Preencha nome e preço', variant: 'destructive' });
+    if (!newService.name.trim() || !newService.price || !Number.isFinite(Number(newService.price)) || Number(newService.price)<0 || !Number.isInteger(Number(newService.durationMinutes)) || Number(newService.durationMinutes)<1) {
+      toast({ title: 'Aviso', description: 'Confira o nome, o preço e a duração em minutos', variant: 'destructive' });
       return;
     }
     try {
-      const result = await catalogsApi.create({
+      setSavingService(true);
+      const data = {
         name: newService.name,
         price: parseFloat(newService.price.replace(',', '.')),
         durationMinutes: parseInt(newService.durationMinutes) || 30,
-        status: 'ativo'
-      });
+      };
+      const result = serviceId ? await catalogsApi.update(serviceId,data) : await catalogsApi.create({...data,status:'ativo'});
       if (!result.success) throw new Error(result.error?.message || 'Falha ao salvar');
-      toast({ title: 'Sucesso', description: 'Serviço adicionado' });
+      toast({ title: 'Sucesso', description: serviceId ? 'Serviço atualizado' : 'Serviço adicionado' });
+      setServiceId(null);
       setIsAdding(false);
       setNewService({ name: '', price: '', durationMinutes: '30' });
       void loadServices();
     } catch (e) {
       toast({ title: 'Erro', description: 'Falha ao salvar', variant: 'destructive' });
-    }
+    } finally { setSavingService(false) }
   };
 
   const handleDelete = async (id: number) => {
+    if (!window.confirm('Excluir este serviço?')) return;
     try {
       const result = await catalogsApi.delete(id);
       if (!result.success) throw new Error(result.error?.message || 'Falha ao remover');
@@ -114,8 +121,8 @@ const ServicosView = () => {
     <div className="space-y-6">
 
       <div className="flex justify-between items-center">
-        <h3 className="font-medium text-sm">Serviços Ativos ({services.length})</h3>
-        <Button size="sm" onClick={() => setIsAdding(!isAdding)}>
+        <h3 className="font-medium text-sm">Serviços ({services.length})</h3>
+        <Button size="sm" disabled={savingService} onClick={() => { setServiceId(null); setNewService({name:"",price:"",durationMinutes:"30"}); setIsAdding(!isAdding) }}>
           <Plus className="w-4 h-4 mr-2" /> {isAdding ? 'Cancelar' : 'Novo'}
         </Button>
       </div>
@@ -123,11 +130,11 @@ const ServicosView = () => {
       {isAdding && (
         <Card className="border-primary/50 bg-primary/5">
           <CardContent className="p-4 space-y-3">
-            <h4 className="font-medium text-sm">Novo Serviço</h4>
+            <h4 className="font-medium text-sm">{serviceId ? 'Editar serviço' : 'Novo serviço'}</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <Label className="text-xs">Nome do Serviço</Label>
-                <Input value={newService.name} onChange={e => setNewService({...newService, name: e.target.value})} placeholder="Ex: Limpeza de Pele" className="h-8 text-sm" />
+                <Label htmlFor="service-name" className="text-xs">Nome do Serviço</Label>
+                <Input id="service-name" value={newService.name} onChange={e => setNewService({...newService, name: e.target.value})} placeholder="Ex: Limpeza de Pele" className="h-8 text-sm" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Preço (R$)</Label>
@@ -139,17 +146,17 @@ const ServicosView = () => {
               </div>
             </div>
             <div className="flex justify-end pt-2">
-              <Button size="sm" onClick={handleSave}>Salvar Serviço</Button>
+              <Button size="sm" disabled={savingService} onClick={handleSave}>Salvar serviço</Button>
             </div>
           </CardContent>
         </Card>
       )}
 
-        <div className="space-y-3">
-          {services.map((s, i) => (
-            <div key={i} className="flex items-center justify-between p-3 border rounded-lg bg-muted/50 hover:border-primary/30 transition-colors">
+        <div className="divide-y">
+          {services.map(s => (
+            <div key={s.id} className="flex flex-wrap gap-2 items-center justify-between px-2 py-3 hover:bg-slate-50">
               <div>
-                <div className="font-medium text-sm">{s.name}</div>
+                <div className="break-words font-semibold text-sm">{s.name}</div>
                 <div className="text-xs text-muted-foreground flex gap-3 mt-1">
                   <span className="font-semibold text-primary">
                     {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(s.price || 0)}
@@ -157,7 +164,13 @@ const ServicosView = () => {
                   <span className="flex items-center"><Clock className="w-3 h-3 mr-1"/>{s.durationMinutes} min</span>
                 </div>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => handleDelete(s.id)} className="text-red-500 hover:text-red-600 hover:bg-red-50"><Trash2 className="w-4 h-4"/></Button>
+              <div className="flex items-center gap-1">
+                <StatusPill tone={s.status === 'ativo' ? 'success' : 'neutral'}>{s.status === 'ativo' ? 'Ativo' : 'Inativo'}</StatusPill>
+                <Button aria-label={'Editar '+s.name} variant="ghost" size="icon" disabled={isAdding} onClick={()=>{
+                  setServiceId(s.id); setNewService({name:s.name,price:String(s.price),durationMinutes:String(s.durationMinutes)}); setIsAdding(true)
+                  requestAnimationFrame(()=>document.getElementById('service-name')?.focus())
+                }}><PencilLine/></Button>
+                <Button aria-label={'Excluir '+s.name} disabled={isAdding} variant="ghost" size="sm" onClick={() => handleDelete(s.id)} className="text-red-500 hover:text-red-600 hover:bg-red-50"><Trash2 className="w-4 h-4"/></Button></div>
             </div>
           ))}
           {services.length === 0 && !isAdding && (
@@ -172,7 +185,7 @@ const ServicosView = () => {
 
 const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }) => {
   const { toast } = useToast();
-  const { professional } = useAuth();
+  const { professional, hasModuleAccess } = useAuth();
   const [team, setTeam] = useState<any[]>([]);
   const [clinicas, setClinicas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -553,26 +566,22 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
 
   return (
     <div className="space-y-6">
-      <div className="p-4 bg-blue-500/10 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-2xl text-sm border border-blue-200/50 dark:border-blue-800/50 flex items-start gap-3 shadow-sm">
-        <Users className="w-5 h-5 flex-shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
-        <div className="leading-relaxed">
-          <strong className="block mb-0.5 text-blue-900 dark:text-blue-100 font-bold">Gestão de Equipe</strong>
-          Adicione funcionários e controle o acesso. Eles acessam o sistema pela mesma tela de login.
-        </div>
-      </div>
 
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
         <div>
           <h3 className="font-medium text-sm">
             {isSpecialistMode ? 'Especialistas' : 'Membros da Equipe'} ({filteredTeam.length})
           </h3>
-          {billingUsage && (
+          {isSpecialistMode && selectedClinicFilter === String(professional?.companyId) && hasModuleAccess('agendamentos') && (
+            <Link to="/agenda" className="inline-block py-2 text-sm underline underline-offset-4">Ver horários na Agenda</Link>
+          )}
+          {!isSpecialistMode && billingUsage && (
             <p className="text-xs text-muted-foreground mt-1">
               {billingUsage.users.used} / {billingUsage.users.limit ?? 'ilimitado'} usuários ativos nesta clínica
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isOwner && clinicas.length > 1 && (
             <Select value={selectedClinicFilter} onValueChange={setSelectedClinicFilter}>
               <SelectTrigger className="h-8 text-xs w-[180px]">
@@ -668,15 +677,13 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
         {loading ? (
           <div className="text-sm text-center py-4 text-muted-foreground">Carregando {isSpecialistMode ? 'especialistas' : 'equipe'}...</div>
         ) : filteredTeam.length === 0 ? (
-          <div className="text-sm text-center py-8 text-muted-foreground border border-dashed rounded-lg">
-            Nenhum {isSpecialistMode ? 'especialista' : 'membro'} cadastrado.
-          </div>
+          <PanelState>Nenhum {isSpecialistMode ? 'especialista' : 'membro'} cadastrado.</PanelState>
         ) : filteredTeam.map((u) => {
           const role = getClinicRole(u);
           return (
           <div key={u.id}>
             <div 
-              className={`flex justify-between items-center p-3 border rounded-lg hover:bg-muted transition-colors cursor-pointer ${selectedUserId === u.id ? 'border-primary bg-primary/5' : ''}`}
+              className={`flex flex-wrap gap-3 justify-between items-center p-3 border-b hover:bg-slate-50 transition-colors cursor-pointer ${selectedUserId === u.id ? 'border-primary bg-primary/5' : ''}`}
               onClick={isOwner ? () => handleSelectUser(u) : undefined}
             >
               <div className="flex items-center gap-3">
@@ -685,7 +692,8 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
                 </div>
                 <div>
                   <div className="font-medium text-sm">{getUserDisplayName(u)}</div>
-                  <div className="text-xs text-muted-foreground">{getUserEmail(u)}</div>
+                  {isSpecialistMode && u.specialization && <div className="text-xs text-muted-foreground">{u.specialization}</div>}
+                  <div className="text-xs break-all text-muted-foreground">{getUserEmail(u)}</div>
                   {(!u.isActive || !u.emailVerified) && (
                     <div className="mt-1 text-[10px] font-bold uppercase tracking-wide text-amber-600">
                       Convite pendente
@@ -693,7 +701,7 @@ const EquipeView = ({ isSpecialistMode = false }: { isSpecialistMode?: boolean }
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {getRoleBadge(role?.name)}
                 {role && <RoleHelp role={role} />}
                 {isOwner && (!u.isActive || !u.emailVerified) && (
@@ -903,7 +911,6 @@ const InfoNegocioView = () => {
     name: '',
     domain: '',
     whatsapp: '',
-    plan: '',
     openHour: '08:00',
     closeHour: '20:00',
     leadRoutingMode: 'manual',
@@ -923,7 +930,6 @@ const InfoNegocioView = () => {
           name: res.data.name || '',
           domain: res.data.domain || '',
           whatsapp: res.data.whatsapp || '',
-          plan: res.data.plan || '',
           openHour: res.data.openHour || '08:00',
           closeHour: res.data.closeHour || '20:00',
           leadRoutingMode: res.data.leadRoutingMode || 'manual',
@@ -974,13 +980,6 @@ const InfoNegocioView = () => {
 
   return (
     <div className="space-y-5">
-      <div className="p-3 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-200 rounded-lg text-sm border border-blue-100 dark:border-blue-900 flex items-start gap-3">
-        <Building className="w-5 h-5 flex-shrink-0 mt-0.5" />
-        <div>
-          <strong className="block mb-0.5">Dados da Empresa</strong>
-          Informações cadastrais da sua empresa no sistema. Estas informações são compartilhadas com toda a equipe.
-        </div>
-      </div>
 
       <div className="space-y-2">
         <Label>Nome da Empresa *</Label>
@@ -1028,33 +1027,12 @@ const InfoNegocioView = () => {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <Label>Plano Atual</Label>
-        <Input 
-          value={companyData.plan} 
-          onChange={e => setCompanyData({...companyData, plan: e.target.value})} 
-          placeholder="Ex: Profissional, Básico" 
-          disabled
-          className="bg-muted cursor-not-allowed"
-        />
-        <p className="text-xs text-muted-foreground">O plano é gerenciado pela plataforma.</p>
-      </div>
-
       {/* Toggle Consulta Paga */}
-      <div className="flex items-center justify-between p-4 bg-amber-50 dark:bg-amber-950/30 rounded-xl border border-amber-100 dark:border-amber-900">
-        <div className="space-y-1">
-          <Label className="font-bold text-sm">Cobrar Consulta de Avaliação?</Label>
-          <p className="text-xs text-muted-foreground">Ao ativar, o modal de agendamento mostrará campos para valor e método de pagamento da consulta.</p>
-        </div>
-        <Switch
-          checked={companyData.chargeConsultation}
-          onCheckedChange={(val) => setCompanyData({...companyData, chargeConsultation: val})}
-        />
-      </div>
-
-      <Button className="w-full" onClick={handleSave} disabled={saving}>
-        {saving ? 'Salvando...' : 'Salvar Informações da Empresa'}
-      </Button>
+      <ToggleRow icon={Banknote} label="Cobrar consulta de avaliação" checked={Boolean(companyData.chargeConsultation)}
+        onChange={val => setCompanyData({...companyData, chargeConsultation: val})}>
+        Permite informar o valor e a forma de pagamento ao agendar.
+      </ToggleRow>
+      <ActionBar><Button onClick={handleSave} disabled={saving}>{saving ? 'Salvando…' : 'Salvar alterações'}</Button></ActionBar>
     </div>
   );
 };
@@ -1291,16 +1269,9 @@ const CargosView = () => {
 
   return (
     <div className="space-y-6">
-      <div className="p-4 bg-blue-500/10 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-2xl text-sm border border-blue-200/50 dark:border-blue-800/50 flex items-start gap-3 shadow-sm">
-        <Tag className="w-5 h-5 flex-shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
-        <div className="leading-relaxed">
-          <strong className="block mb-0.5 text-blue-900 dark:text-blue-100 font-bold">Cargos e Funções</strong>
-          Crie cargos personalizados e defina o que cada um pode acessar no sistema.
-        </div>
-      </div>
 
       <div className="flex justify-between items-center">
-        <h3 className="font-medium text-sm">Cargos Disponíveis ({roles.length})</h3>
+        <h3 className="font-medium text-sm">Cargos ({roles.length})</h3>
         <Button size="sm" onClick={() => setIsAdding(!isAdding)}>
           <Plus className="w-4 h-4 mr-2" /> {isAdding ? 'Cancelar' : 'Novo Cargo'}
         </Button>
@@ -1776,17 +1747,15 @@ const ClinicasView = () => {
             <Card key={c.id} className={c.id === professional?.companyId ? "border-primary shadow-sm ring-1 ring-primary/20" : ""}>
               <CardHeader className="pb-2">
                 <div className="flex justify-between items-start">
-                  <CardTitle className="text-base flex items-center gap-2">
+                  <CardTitle className="text-base flex min-w-0 break-words items-center gap-2">
                     <Building className="w-4 h-4 text-primary" />
                     {c.name}
                   </CardTitle>
                   {c.id === professional?.companyId && (
-                    <span className="text-[10px] bg-primary text-white px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
-                      Ativa
-                    </span>
+                    <StatusPill tone="success">Ativa</StatusPill>
                   )}
                 </div>
-                <CardDescription>{c.domain || 'Sem domínio'}</CardDescription>
+                <CardDescription className="break-all">{c.domain}</CardDescription>
               </CardHeader>
               
               {editingId === c.id ? (
@@ -1907,6 +1876,16 @@ const tabSlugs: Record<string, string> = {
 
 const tabKeysBySlug = Object.fromEntries(Object.entries(tabSlugs).map(([key, slug]) => [slug, key]));
 
+const sectionIcons = {
+  person: UserRound, lock: LockKeyhole, notifications: Bell, smart_toy: Bot, business: Building2,
+  medical_services: BriefcaseMedical, group: UsersRound, medical_information: Stethoscope, badge: BadgeCheck,
+  apartment: Hospital, view_kanban: Columns3, timelapse: Timer, label: TagIcon, share: Share2, route: RouteIcon, local_offer: Percent,
+}
+function SectionIcon({icon,className}:{icon:string;className?:string}) {
+  const Icon = sectionIcons[icon as keyof typeof sectionIcons] || SettingsIcon
+  return <Icon aria-hidden size={19} className={className}/>
+}
+
 const Settings = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -1998,7 +1977,7 @@ const Settings = () => {
 
   return (
     <div className="@container/settings w-full space-y-4 sm:space-y-6">
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Configurações</h1>
+      <PageTitle>Configurações</PageTitle>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 @min-[900px]/settings:grid-cols-[240px_minmax(0,1fr)]">
         <aside aria-label="Seções de configurações" className="sticky top-6 hidden h-fit max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3 shadow-sm @min-[900px]/settings:block">
@@ -2015,13 +1994,12 @@ const Settings = () => {
                         type="button"
                         aria-current={active || undefined}
                         onClick={() => handleSelect(item)}
-                        className={`w-full rounded-xl px-3 py-2.5 text-left transition ${active ? 'bg-slate-950 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
+                        className={`min-h-11 w-full rounded-xl px-3 py-2.5 text-left transition ${active ? 'bg-primary text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
                       >
                         <div className="flex items-center gap-3">
-                          <span aria-hidden="true" className={`material-symbols-outlined text-[18px] ${active ? 'text-orange-400' : 'text-slate-400'}`}>{item.icon}</span>
+                          <SectionIcon icon={item.icon} className={active ? "shrink-0 text-orange-400" : "shrink-0 text-slate-500"}/>
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-bold">{item.name}</p>
-                            <p className={`truncate text-[11px] ${active ? 'text-slate-300' : 'text-slate-400'}`}>{item.description}</p>
+                            <p className="text-sm font-semibold">{item.name}</p>
                           </div>
                         </div>
                       </button>
@@ -2033,11 +2011,11 @@ const Settings = () => {
           </div>
         </aside>
 
-        <section aria-labelledby="settings-section-title" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+        <section aria-labelledby="settings-section-title" className="settings-panel min-w-0 self-start rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           {selectedItem && (
             <div className="mb-5 border-b border-slate-100 pb-4">
               <div className="relative @min-[900px]/settings:hidden">
-                <span aria-hidden="true" className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] text-slate-600">{selectedItem.icon}</span>
+                <SectionIcon icon={selectedItem.icon} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-primary"/>
                 <select
                   aria-label="Seção de configurações"
                   value={selectedItem.key}
@@ -2057,11 +2035,10 @@ const Settings = () => {
               </div>
               <div className="sr-only @min-[900px]/settings:not-sr-only @min-[900px]/settings:flex @min-[900px]/settings:items-center @min-[900px]/settings:gap-3">
                 <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600">
-                  <span className="material-symbols-outlined text-[20px]">{selectedItem.icon}</span>
+                  <SectionIcon icon={selectedItem.icon} className="text-primary"/>
                 </div>
                 <div>
                   <h2 id="settings-section-title" className="text-xl font-bold text-slate-900">{selectedItem.name}</h2>
-                  <p className="text-sm text-muted-foreground">{selectedItem.description}</p>
                 </div>
               </div>
             </div>

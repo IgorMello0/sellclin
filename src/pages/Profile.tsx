@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -305,26 +306,21 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
   return (
     <div className={`w-full space-y-4 sm:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 ${embedded ? '' : 'p-4 sm:p-6 md:p-8'}`}>
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-primary font-headline">Meu Perfil</h1>
-          <p className="text-slate-500 mt-1">
-            Gerencie suas informações pessoais e profissionais
-          </p>
-        </div>
-        <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {!embedded && <div className="mr-auto"><PageTitle>Meu perfil</PageTitle></div>}
+        <div className="flex flex-wrap gap-2">
           {isEditing ? (
             <>
               <Button variant="outline" onClick={() => { setIsEditing(false); loadProfile(); }} className="rounded-xl font-headline border-slate-200">
                 Cancelar
               </Button>
-              <Button onClick={handleSave} disabled={saving} className="bg-secondary hover:bg-secondary/90 text-primary font-bold rounded-xl font-headline shadow-lg shadow-secondary/20">
+              <Button onClick={handleSave} disabled={saving} className="font-semibold rounded-xl">
                 <Save className="h-4 w-4 mr-2" />
                 {saving ? 'Salvando...' : 'Salvar Alterações'}
               </Button>
             </>
           ) : (
-            <Button onClick={() => setIsEditing(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-xl font-headline shadow-lg shadow-primary/20">
+            <Button onClick={() => setIsEditing(true)} className="min-h-11 font-semibold">
               <Edit2 className="h-4 w-4 mr-2" />
               Editar Perfil
             </Button>
@@ -335,7 +331,7 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
       <div className="grid gap-6 md:grid-cols-3">
         {/* Profile Picture & Basic Info */}
         <div className="md:col-span-1 space-y-6">
-          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-3xl overflow-hidden hover-card">
+          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-2xl overflow-hidden">
             <CardHeader className="border-b border-slate-100/50 pb-4 bg-white/40">
               <CardTitle className="flex items-center gap-2 text-primary font-headline text-lg">
                 <span className="material-symbols-outlined text-secondary text-[22px]">account_circle</span>
@@ -389,7 +385,7 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
           </Card>
 
           {/* Quick Info */}
-          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-3xl overflow-hidden hover-card">
+          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-2xl overflow-hidden">
             <CardHeader className="border-b border-slate-100/50 pb-4 bg-white/40">
               <CardTitle className="flex items-center gap-2 text-primary font-headline text-lg">
                 <span className="material-symbols-outlined text-secondary text-[22px]">info</span>
@@ -431,7 +427,7 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
         {/* Main Profile Form */}
         <div className="md:col-span-2 space-y-6">
           {/* Personal Information */}
-          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-3xl overflow-hidden hover-card">
+          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-2xl overflow-hidden">
             <CardHeader className="border-b border-slate-100/50 pb-4 bg-white/40">
               <CardTitle className="flex items-center gap-2 text-primary font-headline text-lg">
                 <span className="material-symbols-outlined text-secondary text-[22px]">person</span>
@@ -513,7 +509,7 @@ const Profile = ({ embedded = false }: { embedded?: boolean }) => {
           {professional?.companyId && <BillingSettingsView key={professional.companyId} clinicName={professional.companyName} refreshPermissions={loadPermissions} />}
 
           {/* Security & Privacy */}
-          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-3xl overflow-hidden hover-card">
+          <Card className="bg-white/80 backdrop-blur-md border border-slate-100/50 shadow-sm rounded-2xl overflow-hidden">
             <CardHeader className="border-b border-slate-100/50 pb-4 bg-white/40">
               <CardTitle className="flex items-center gap-2 text-primary font-headline text-lg">
                 <span className="material-symbols-outlined text-secondary text-[22px]">shield</span>

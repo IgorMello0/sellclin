@@ -1,3 +1,4 @@
+import { Disclosure } from '@/components/ui/workspace';
 import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { cadenceApi } from '@/lib/api';
-import { Save, Plus, Trash, Clock, Phone, MessageCircle, Mail, ChevronDown, ChevronUp } from 'lucide-react';
+import { Save, Plus, Trash, Clock, Phone, MessageCircle, Mail } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 
@@ -26,7 +27,6 @@ export default function CadenceSettingsView() {
   const [selectedStage, setSelectedStage] = useState<string>('');
   const [config, setConfig] = useState<{ isActive: boolean; skipWeekends: boolean; steps: any[] }>({ isActive: true, skipWeekends: true, steps: [] });
   const [isLoading, setIsLoading] = useState(false);
-  const [isBannerOpen, setIsBannerOpen] = useState(false);
 
   useEffect(() => {
     loadFunnels();
@@ -147,46 +147,12 @@ export default function CadenceSettingsView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Cadência de Contatos</h2>
-        <p className="text-muted-foreground">Automatize o fluxo de contatos para os leads em cada etapa do funil.</p>
-      </div>
-
-      <div className="bg-blue-50/50 border border-blue-200 rounded-lg p-4 flex gap-4 text-blue-900 transition-all">
-        <div className="bg-blue-100 p-3 rounded-full h-fit shrink-0">
-          <MessageCircle className="h-6 w-6 text-blue-600" />
-        </div>
-        <div className="flex-1">
-          <div 
-            className="flex items-center justify-between cursor-pointer select-none"
-            onClick={() => setIsBannerOpen(!isBannerOpen)}
-          >
-            <h3 className="font-semibold text-lg m-0">Como funciona a Cadência Automática?</h3>
-            <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-700 hover:text-blue-800 hover:bg-blue-200/50 rounded-full">
-              {isBannerOpen ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-            </Button>
-          </div>
-          
-          {isBannerOpen && (
-            <div className="mt-4 animate-in fade-in slide-in-from-top-2 duration-200">
-              <p className="text-sm text-blue-800/80 mb-3">
-                A cadência de contatos é uma sequência de ações pré-programadas para garantir que o seu time comercial ou de atendimento 
-                siga o roteiro ideal de abordagem. Ao mover um lead para a etapa configurada, o SellClin criará <b>automaticamente</b> as tarefas para os consultores executarem.
-              </p>
-              <ul className="text-sm text-blue-800/80 space-y-2 list-disc list-inside">
-                <li><b>Dia 1:</b> As tarefas do Dia 1 serão criadas imediatamente quando o lead entrar na etapa.</li>
-                <li><b>Dias seguintes:</b> Tarefas do Dia 2 serão criadas para vencer amanhã, Dia 3 para depois de amanhã, e assim por diante.</li>
-                <li>O vendedor verá sua lista exata de afazeres agrupada por dia. Se ele se atrasar, as tarefas acumulam para não perder tração!</li>
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-
+      <Disclosure label="Como funciona a cadência?">
+        Quando o lead entra na etapa, o SellClin cria as tarefas da equipe. O dia 1 começa na entrada e o dia 2 corresponde ao dia seguinte.
+      </Disclosure>
       <Card>
         <CardHeader>
-          <CardTitle>Selecionar Funil e Etapa</CardTitle>
-          <CardDescription>Escolha em qual etapa do funil a cadência será configurada.</CardDescription>
+          <CardTitle>Funil e etapa</CardTitle>
         </CardHeader>
         <CardContent className="flex gap-4">
           <div className="flex-1 space-y-2">
@@ -225,8 +191,8 @@ export default function CadenceSettingsView() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
-              <CardTitle>Passos da Cadência</CardTitle>
-              <CardDescription>Configure os passos automáticos quando o lead entrar nesta etapa.</CardDescription>
+              <CardTitle>Sequência de contatos</CardTitle>
+
             </div>
             <div className="flex items-center gap-6">
               <div className="flex items-center space-x-2">

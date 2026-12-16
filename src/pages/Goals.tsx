@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { useState, useEffect } from 'react';
 import { Slider } from "@/components/ui/slider";
 import { Card } from "@/components/ui/card";
@@ -167,7 +168,7 @@ const Goals = () => {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:gap-6 relative z-10">
         <div>
-          <h2 className="text-xl sm:text-3xl font-extrabold text-primary font-headline tracking-tight">Engenharia de Metas</h2>
+          <PageTitle>Engenharia de Metas</PageTitle>
           <p className="text-on-surface-variant text-xs sm:text-sm mt-1">Calcule o volume de leads necessário para atingir seu faturamento.</p>
         </div>
       </div>

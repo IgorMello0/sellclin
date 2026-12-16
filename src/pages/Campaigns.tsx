@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { contactDisplay } from '@/lib/contact-display';
 import { loadAllPages } from '@/lib/funnel';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -610,10 +611,9 @@ export default function Campaigns() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-primary tracking-tight">Campanhas</h1>
-          <p className="text-sm text-muted-foreground mt-1">Dispare mensagens automáticas para leads e clientes via WhatsApp.</p>
+          <PageTitle>Campanhas</PageTitle>
         </div>
-        <Button disabled={!hasPermission('campanhas', 'criarCampanhas')} onClick={() => setIsCreating(true)} className="bg-secondary hover:bg-secondary/90 text-white rounded-xl px-6 h-11 font-bold shadow-lg shadow-secondary/20">
+        <Button disabled={!hasPermission('campanhas', 'criarCampanhas')} onClick={() => setIsCreating(true)} className="px-5 min-h-11 font-semibold">
           <span className="material-symbols-outlined mr-2 text-lg">campaign</span>
           Nova Campanha
         </Button>

@@ -954,3 +954,37 @@ h1, h2, h3, h4, h5, h6 {
   cursor: pointer;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
 }
+
+/* Keep operational controls stable while the pointer moves between cards. */
+.app-shell .premium-card {
+  border-radius: 1rem;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 5%);
+  backdrop-filter: none;
+}
+.app-shell .premium-card:hover {
+  transform: none;
+  border-color: var(--color-border);
+}
+.settings-panel :where(input, textarea, select, fieldset, details) {
+  min-width: 0;
+  max-width: 100%;
+}
+.settings-panel :where(p, h2, h3, label, code) { overflow-wrap: anywhere; }
+.settings-panel :where(button:not([role=switch]):not([role=checkbox])) {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 2.5rem;
+}
+.settings-panel :where(button, summary, a, select):focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .settings-panel :where(button:not([role=switch]):not([role=checkbox]), summary, input:not([type=checkbox]), select) {
+    min-height: 44px;
+  }
+  .settings-panel [role=switch] { position: relative; }
+  .settings-panel [role=switch]::after { content: ''; position: absolute; inset: -10px 0; }
+  .settings-panel :where(input:not([type=checkbox]), textarea, select) { font-size: 16px; }
+}

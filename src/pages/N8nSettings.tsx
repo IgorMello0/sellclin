@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, CalendarDays, FlaskConical, Pause, Play, Save, Send, Settings2 } from 'lucide-react'
+import { ArrowLeft, CalendarDays, FlaskConical, Pause, Play, Check, Send, Bot, SlidersHorizontal, Plug, Users, Activity } from 'lucide-react'
 import { aiAgentsApi } from '@/lib/api'
-import WorkflowConnection from '@/components/bots/WorkflowConnection'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { ActionBar, ActionRow, ConfirmAction, Disclosure, PanelState, StatusPill, ToggleRow } from '@/components/ui/workspace'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/hooks/use-toast'
@@ -39,12 +39,14 @@ export default function N8nSettings() {
   const [chat, setChat] = useState<{ role: string; content: string }[]>([])
   const [state, setState] = useState({})
   const [handoff, setHandoff] = useState(false)
-  const [panel, setPanel] = useState<'overview' | 'technical' | 'preferences'>('overview')
+  const [panel, setPanel] = useState<'overview' | 'technical' | 'preferences' | 'handoff'>('overview')
   const [name, setName] = useState('')
   const [operationDirty, setOperationDirty] = useState(false)
   const [services, setServices] = useState<{ id: number; name: string }[] | null>(null)
   const [diagnostics, setDiagnostics] = useState<{ pending: number; failed: number } | null>(null)
-  const [showHandoffTerms, setShowHandoffTerms] = useState(false)
+  const [confirmSave,setConfirmSave] = useState(false)
+  const [editingSecret,setEditingSecret] = useState(false)
+  const [savedUrl,setSavedUrl] = useState('')
   const connected = Boolean(agent && config.hasN8nSecret && config.n8nWebhookUrl)
   const pending = dirty || operationDirty
   const remindersReady = Boolean(config.contractVersion === '2.0' && config.eventWebhookUrl && config.hasEventWebhookSecret)
@@ -53,23 +55,31 @@ export default function N8nSettings() {
     setOperationDirty(true)
     resetChat()
   }
-  async function saveOperation() {
-    if (operationDirty && !name.trim()) throw new Error('Informe o nome da assistente.')
-    if (operationDirty && config.workingDays?.length === 0) throw new Error('Escolha pelo menos um dia de atendimento na agenda.')
-    if (!agent || !operationDirty) return
+  async function saveOperation(toggle?:boolean) {
+    if (toggle === undefined && !operationDirty) return
+    if (!name.trim()) throw new Error('Informe o nome da assistente.')
+    if ((toggle ?? config.bookingEnabled) && config.workingDays?.length === 0) throw new Error('Escolha pelo menos um dia de atendimento na agenda.')
+    if (!agent) return
+    let serviceIds = config.agendaAccess?.serviceIds
+    if (toggle && serviceIds == null) {
+      const setup = unwrap(await aiAgentsApi.getBookingSetup())
+      serviceIds = setup.services.map((s:{id:number}) => s.id)
+    }
+    if (toggle && !serviceIds?.length) throw new Error('Selecione um serviço nas preferências para ativar o agendamento.')
     const followUp = config.appointmentFollowUp
     const saved = unwrap(await aiAgentsApi.saveOperation(agent.id, {
       name: name.trim(),
-      bookingEnabled: Boolean(config.bookingEnabled),
-      serviceIds: config.agendaAccess?.serviceIds,
+      bookingEnabled: toggle ?? Boolean(config.bookingEnabled),
+      serviceIds,
       nativeSdrTask: Boolean(config.agendaAccess?.nativeSdrTask),
       patientRead: Boolean(config.agendaAccess?.patientRead),
       handoffTerms: (config.handoffTerms ?? []).map((term: string) => term.trim()).filter(Boolean),
-      workingDays: config.workingDays,
+      workingDays: config.workingDays?.length ? config.workingDays : undefined,
       previousDay: followUp?.previousDay || null,
       sameDay: followUp?.sameDay || null,
       afterCompleted: followUp?.afterCompleted || null,
     }))
+    if (toggle) setConfig((c:any) => ({...c,agendaAccess:{...c.agendaAccess,serviceIds}}))
     setName(saved.name)
     setAgent({ ...agent, name: saved.name })
     setOperationDirty(false)
@@ -80,7 +90,11 @@ export default function N8nSettings() {
   async function select(item: any, c?: any) {
     const settings = c || unwrap(await aiAgentsApi.getConfig(item.id))
     setAgendaToken('')
+    setActionError('')
     setDiagnostics(null)
+    setSavedUrl(settings.n8nWebhookUrl || '')
+    setEditingSecret(false)
+    setServices(null)
     setName(item.name ?? '')
     setOperationDirty(false)
     setAgent(item); setConfig({ ...empty, ...settings, executionMode: 'n8n', n8nSecret: '', removeN8nSecret: false }); setDirty(false); resetChat()
@@ -101,6 +115,7 @@ export default function N8nSettings() {
   const act = async (fn: () => Promise<void>) => { setBusy(true); setActionError(''); try { await fn() } catch (e: any) { setActionError(e.message); toast({ title: 'Não foi possível concluir', description: e.message, variant: 'destructive' }) } finally { setBusy(false) } }
   const change = (key: string, value: any) => { setConfig((c: any) => ({ ...c, [key]: value })); setDirty(true); resetChat() }
   async function save() {
+    if (!config.removeN8nSecret && (config.n8nTimeoutSeconds < 5 || config.n8nTimeoutSeconds > 120)) throw new Error('Em Configurações avançadas, escolha um limite entre 5 e 120 segundos.')
     let current = agent
     if (!current) {
       current = unwrap(await aiAgentsApi.create({ name: name.trim() || 'Assistente da clínica', basePrompt: 'Siga as regras do workflow da clínica e encaminhe à equipe quando necessário.' }))
@@ -113,8 +128,19 @@ export default function N8nSettings() {
       ...(!agent ? { bookingEnabled: false } : {}),
     }))
     await select({ ...current, isActive: false })
+    if (!config.removeN8nSecret) {
+      try { await verify(current.id) }
+      catch (e:any) {
+        setConfig((c:any) => ({...c,verifiedAt:null}))
+        throw new Error('Configuração salva. ' + e.message + ' Confira os dados ou tente outra vez em Testes e diagnóstico.')
+      }
+    }
     setPanel('overview')
-    toast({ title: 'Conexão salva' })
+    toast({ title: config.removeN8nSecret ? 'Token removido' : 'Conexão verificada' })
+  }
+  async function verify(id:number) {
+    unwrap(await aiAgentsApi.testKey(id))
+    setConfig((c:any) => ({...c,verifiedAt:new Date().toISOString()}))
   }
   const testBlocked = pending ? 'Salve as alterações antes de testar.' : !connected ? 'A equipe responsável precisa conectar a assistente antes do teste.' : handoff ? 'Reinicie o teste para iniciar outra conversa.' : ''
   async function testConversation() {
@@ -148,56 +174,81 @@ export default function N8nSettings() {
     })
   }
   return <div className="mx-auto max-w-4xl space-y-5">
-    {loading ? <p role="status">Carregando conexão…</p> : error ? <div role="alert" className="space-y-3 rounded-xl border border-destructive/30 p-4"><p>{error}</p><Button variant="outline" onClick={() => void load()}>Tentar novamente</Button></div> : <>
+    {loading ? <PanelState loading>Carregando conexão…</PanelState> : error ? <PanelState retry={() => void load()}>{error}</PanelState> : <>
       {choices.length > 1 && <label className="grid gap-2 text-sm">Conexão existente<select disabled={busy} className="rounded-lg border bg-background p-3" value={agent?.id || ''} onChange={e => { if (!pending || window.confirm('Descartar alterações não salvas?')) void act(() => select(choices.find(c => c.id === Number(e.target.value)))) }}>{choices.map(c => <option key={c.id} value={c.id}>{c.name}{c.isActive ? ' · Ativo' : ''}</option>)}</select></label>}
       {actionError && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{actionError}</div>}
       {panel === 'overview' && <>
-        <section className="space-y-4 rounded-xl border bg-card p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h3 className="text-lg font-semibold">{agent?.name || 'Assistente da clínica'}</h3>
-            <span className={agent?.isActive ? 'rounded-full bg-emerald-100 px-3 py-1 text-sm font-medium text-emerald-900' : 'rounded-full bg-muted px-3 py-1 text-sm font-medium text-muted-foreground'}>
+        <section className="space-y-4 px-2 sm:px-4">
+          <div className={connected ? "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3" : "flex flex-wrap items-center gap-3"}>
+            {agent?.avatarUrl ? <img className="size-11 sm:size-14 rounded-full object-cover" alt="" src={agent.avatarUrl}/> :
+              <span className="grid size-11 sm:size-14 place-items-center rounded-full bg-blue-50 text-primary"><Bot size={28}/></span>}
+            <div className="min-w-0">
+              <h3 className="break-words text-lg font-bold text-primary">{agent?.name || 'Assistente da clínica'}</h3>
+              <p className="text-xs text-muted-foreground sm:text-sm">Atendimento pelo WhatsApp</p>
+            </div>
+            <StatusPill tone={agent?.isActive ? 'success' : 'neutral'}>
               {agent?.isActive ? 'Ativa' : connected ? 'Pausada' : 'Aguardando configuração'}
-            </span>
+            </StatusPill>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {agent?.isActive ? 'A assistente responde às conversas automáticas no WhatsApp.' :
-              connected ? 'As conversas que já estão com a equipe continuam com atendimento humano.' :
-                'A equipe responsável pela integração precisa conectar sua assistente.'}
-          </p>
-          {agent?.isActive ? <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void act(async () => {
-            setAgent(unwrap(await aiAgentsApi.update(agent.id, { isActive: false })))
-            toast({ title: 'Atendimento pausado' })
-          })}><Pause className="mr-2 size-4" />{busy ? 'Pausando…' : 'Pausar assistente'}</Button> : connected && <>
-            <Button className="min-h-11" disabled={busy} aria-describedby="assistant-activation-terms" onClick={() => void act(async () => {
-              setAgent(unwrap(await aiAgentsApi.activate(agent.id, true)))
-              toast({ title: 'Assistente ativada' })
-            })}><Play className="mr-2 size-4" />{busy ? 'Ativando…' : 'Ativar assistente'}</Button>
-            <p id="assistant-activation-terms" className="text-xs text-muted-foreground">Ao ativar, você autoriza o compartilhamento dos dados do atendimento com a integração e os custos de uso.</p>
-          </>}
+          <div className="flex flex-wrap items-center justify-end gap-3 empty:hidden">
+            {agent?.isActive ? <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void act(async () => {
+              setAgent(unwrap(await aiAgentsApi.update(agent.id, { isActive: false })))
+              toast({ title: 'Atendimento pausado' })
+            })}><Pause/>Pausar assistente</Button> : connected && <>
+              <p id="assistant-activation-terms" className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">Ao ativar, você autoriza o envio dos dados do atendimento à integração e os custos de uso.</p>
+              <Button className="min-h-11" disabled={busy} aria-describedby="assistant-activation-terms" onClick={() => void act(async () => {
+                setAgent(unwrap(await aiAgentsApi.activate(agent.id, true)))
+                toast({ title: 'Assistente ativada' })
+              })}><Play/>Ativar assistente</Button>
+            </>}
+          </div>
         </section>
-        {agent && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5">
-          <div>
-            <h3 className="font-semibold">Agendamento automático</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{config.bookingEnabled ? 'Usa os horários disponíveis na Agenda.' : 'Desligado. Você pode ativar nas preferências.'}</p>
-          </div>
-          <Link className={buttonVariants({ variant: 'outline' })} to="/agenda"><CalendarDays />Abrir agenda</Link>
-        </section>}
-        <div className="flex flex-wrap gap-2">
-          {agent && <Button variant="ghost" disabled={busy} onClick={() => setPanel('preferences')}>Preferências</Button>}
-          <Button variant="ghost" disabled={busy} onClick={() => setPanel('technical')}><Settings2 className="mr-2 size-4" />Configurações técnicas</Button>
-        </div>
+        {agent && connected && <div className="divide-y border-y">
+          <ToggleRow icon={CalendarDays} label="Agendamento automático" checked={Boolean(config.bookingEnabled)} disabled={busy}
+            onChange={enabled => void act(async () => {
+              await saveOperation(enabled)
+              setConfig((current:any) => ({...current,bookingEnabled:enabled}))
+              resetChat()
+            })}>
+            Usa os horários da <Link aria-label="Abrir agenda" className="underline underline-offset-2" to="/agenda">Agenda</Link>.
+          </ToggleRow>
+          <ActionRow icon={Users} label="Encaminhamento para a equipe" disabled={busy} onClick={() => setPanel('handoff')}/>
+          <ActionRow icon={SlidersHorizontal} label="Preferências" disabled={busy} onClick={() => setPanel('preferences')}/>
+        </div>}
+        <ActionRow icon={Plug} label="Configurar integração" highlight disabled={busy} onClick={() => setPanel('technical')}/>
       </>}
       {panel !== 'overview' && <Button variant="ghost" disabled={busy} onClick={() => {
+        setActionError('')
         if (pending && !window.confirm('Descartar alterações não salvas?')) return
         if (pending && agent) { void act(async () => { await select(agent); setPanel('overview') }); return }
         if (pending) { setConfig(empty); setDirty(false) }
         setAgendaToken('')
         setPanel('overview')
       }}><ArrowLeft className="mr-2 size-4" />Voltar ao atendimento</Button>}
-      {panel === 'technical' && <div className="space-y-4">
-      <h3 className="text-lg font-semibold">Conexão técnica</h3>
-      <WorkflowConnection config={config} dirty={dirty} busy={busy} n8nOnly change={change} test={() => void act(async () => { unwrap(await aiAgentsApi.testKey(agent.id)); setConfig((c: any) => ({ ...c, verifiedAt: new Date().toISOString() })); toast({ title: 'Workflow validado' }) })} />
-      <section className="space-y-4 rounded-xl border bg-card p-5">
+      {panel === 'technical' && <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xl font-bold text-primary">Integração n8n</h3>
+          <StatusPill tone={!dirty && config.verifiedAt && connected ? 'success' : 'neutral'}>
+            {dirty ? 'Alterações pendentes' : connected ? config.verifiedAt ? 'Conectada' : 'Verificação pendente' : 'Sem conexão'}
+          </StatusPill>
+        </div>
+        <label className="grid gap-2 text-sm font-semibold">Endereço do webhook
+          <Input className="font-normal" type="url" disabled={busy} placeholder="https://exemplo.com/webhook/atendimento" value={config.n8nWebhookUrl || ''} onChange={e => change('n8nWebhookUrl', e.target.value.trim())}/>
+        </label>
+        <div className="space-y-2">
+          <label className="text-sm font-semibold" htmlFor="integration-secret">Token de acesso</label>
+          {config.hasN8nSecret && !editingSecret ? <div className="flex items-center justify-between rounded-lg border bg-slate-50 px-3">
+            <span aria-label="Token salvo">••••••••••••</span>
+            <Button disabled={busy} variant="ghost" onClick={() => setEditingSecret(true)}>Alterar</Button>
+          </div> : <Input id="integration-secret" type="password" autoComplete="new-password" disabled={busy || config.removeN8nSecret}
+            placeholder="Cole o token do n8n" value={config.n8nSecret || ''} onChange={e => change('n8nSecret',e.target.value.trim())}/>}
+          {config.hasN8nSecret && config.n8nWebhookUrl !== savedUrl && !config.n8nSecret &&
+            <p className="text-sm text-amber-800">Informe o token do novo endereço.</p>}
+        </div>
+        <div>
+        <Disclosure icon={SlidersHorizontal} label="Configurações avançadas">
+          <label className="grid gap-2">Limite de espera (s)<Input type="number" min={5} max={120} disabled={busy} value={config.n8nTimeoutSeconds ?? 60} onChange={e => change('n8nTimeoutSeconds',Number(e.target.value))}/></label>
+          {config.hasN8nSecret && <label className="flex gap-2"><input type="checkbox" disabled={busy || !!config.n8nSecret} checked={!!config.removeN8nSecret} onChange={e => change('removeN8nSecret',e.target.checked)}/>Remover o token ao salvar</label>}
         <label className="grid gap-2 text-sm">Versão do contrato
           <select className="w-fit rounded-md border bg-background p-2" value={config.contractVersion} disabled={busy} onChange={e => change('contractVersion', e.target.value)}>
             <option value="1.0">1.0</option><option value="2.0">2.0</option>
@@ -205,6 +256,10 @@ export default function N8nSettings() {
         </label>
         {config.contractVersion === '2.0' && <>
           <label className="flex gap-2 text-sm"><input type="checkbox" disabled={busy} checked={config.externalKnowledge} onChange={e => change('externalKnowledge', e.target.checked)} />Aceitar referências do RAG externo deste agente</label>
+        </>}
+        </Disclosure>
+        <Disclosure icon={CalendarDays} label="Integração com a agenda">
+          {config.contractVersion === '2.0' && <>
           <label className="grid gap-2 text-sm">URL do webhook de eventos de agenda
             <Input type="url" value={config.eventWebhookUrl} disabled={busy} onChange={e => change('eventWebhookUrl', e.target.value)} />
           </label>
@@ -223,9 +278,7 @@ export default function N8nSettings() {
             </div>
           </>}
         </>}
-      </section>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{dirty ? 'Alterações não salvas. Salvar desativa este atendimento até você validá-lo novamente.' : 'O token salvo não volta a ser exibido.'}</p><Button disabled={busy || !config.n8nWebhookUrl || (!config.hasN8nSecret && !config.n8nSecret) || (!dirty && Boolean(agent))} onClick={() => void act(save)}><Save className="mr-2 h-4 w-4" />Salvar conexão</Button></div>
-      {agent && config.hasN8nSecret && <section className="space-y-3 rounded-xl border bg-card p-5">
+      {agent && config.hasN8nSecret && <section className="space-y-3">
         <h3 className="font-semibold">Consulta de agenda pelo n8n</h3>
         <p className="text-sm text-muted-foreground">Use este token na credencial HTTP do n8n para consultar os horários livres desta clínica.</p>
         <code className="block break-all text-sm">GET /api/agentes-ia/agenda/disponibilidade</code>
@@ -237,29 +290,54 @@ export default function N8nSettings() {
           {config.hasAgendaToken && <Button variant="outline" disabled={busy || dirty} onClick={() => void revokeAgendaToken()}>Revogar token de agenda</Button>}
         </div>
       </section>}
-      {agent && <section className="space-y-3 rounded-xl border bg-card p-5">
+      {!connected && <p>Salve a conexão para gerar um token de agenda.</p>}
+      </Disclosure>
+      <Disclosure icon={Activity} label="Testes e diagnóstico">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" disabled={busy || dirty || !connected} onClick={() => void act(async () => { await verify(agent.id); toast({title:'Conexão verificada'}) })}>Testar workflow</Button>
+          <a className="underline" href="/examples/sellclin-n8n.json" download>Baixar workflow de exemplo</a>
+        </div>
+        <Disclosure label="Como preparar o n8n">
+          <p>Importe o exemplo, configure Header Auth com Authorization e Bearer seguido do token. Publique o fluxo e copie o endereço de produção.</p>
+          <p>Retorne JSON com answer, qualify, slots ou handoff em Respond to Webhook. Para dividir a resposta, envie até 10 partes em messages. Deixe o envio pelo WhatsApp e as reservas com o SellClin.</p>
+        </Disclosure>
+      {agent && <section className="space-y-3">
         <h3 className="font-semibold">Diagnóstico de eventos de agenda</h3>
         <Button variant="outline" disabled={busy} onClick={() => void act(async () => setDiagnostics(unwrap(await aiAgentsApi.getAgendaDiagnostics(agent.id))))}>Consultar entregas</Button>
         {diagnostics && <p role="status" className="text-sm">{diagnostics.pending} pendentes · {diagnostics.failed} com falha</p>}
       </section>}
-      <details className="rounded-xl border bg-card p-5">
-        <summary className="cursor-pointer font-semibold">Diagnóstico de conversa</summary>
-      <section className="space-y-4 rounded-xl border bg-card p-5"><h3 className="flex items-center gap-2 font-semibold"><FlaskConical className="h-4 w-4" />Simulador de atendimento</h3><p className="text-sm text-muted-foreground">Experimente uma conversa com dados fictícios. O SellClin simula o agendamento sem reservar horários ou enviar mensagens pelo WhatsApp. A integração também precisa respeitar o modo de teste.</p>
+      <section className="space-y-4"><h3 className="flex items-center gap-2 font-semibold"><FlaskConical className="h-4 w-4" />Simulador de atendimento</h3><p className="text-sm text-muted-foreground">Experimente uma conversa com dados fictícios. O SellClin simula o agendamento sem reservar horários ou enviar mensagens pelo WhatsApp. A integração também precisa respeitar o modo de teste.</p>
         <div className="flex flex-wrap gap-2" aria-label="Sugestões de mensagem">{['Olá, como funciona o atendimento?', 'Quero marcar uma consulta', 'Quero falar com a equipe'].map(example => <Button key={example} type="button" className="min-h-11 whitespace-normal" variant="outline" disabled={busy || Boolean(testBlocked)} onClick={() => setMessage(example)}>{example}</Button>)}</div>
         <div aria-live="polite" className="max-h-80 min-h-24 space-y-3 overflow-auto rounded-lg bg-muted/30 p-3">{chat.length === 0 && <p className="text-sm text-muted-foreground">Envie uma mensagem para conferir o retorno do workflow.</p>}{chat.map((m, i) => <p key={i} className={`whitespace-pre-wrap rounded-lg border p-3 text-sm ${m.role === 'user' ? 'ml-8 bg-primary/5' : 'mr-8 bg-background'}`}><strong>{m.role === 'user' ? 'Você' : 'Assistente'}: </strong>{m.content}</p>)}</div>
         {handoff && <p className="text-sm text-amber-700">O workflow transferiu esta conversa à equipe. Reinicie para testar novamente.</p>}
         {testBlocked && <p role="status" className="text-sm text-amber-700">{testBlocked}</p>}<form className="flex gap-2" onSubmit={e => { e.preventDefault(); void testConversation() }}><Input aria-label="Mensagem de teste" value={message} onChange={e => setMessage(e.target.value)} maxLength={4000} className="min-h-11" placeholder="Digite uma mensagem de teste" /><Button className="min-h-11 min-w-11" type="submit" disabled={busy || Boolean(testBlocked) || !message.trim()}><Send className="h-4 w-4" /><span className="sr-only">Enviar teste</span></Button></form><Button variant="ghost" onClick={resetChat}>Reiniciar teste</Button>
       </section>
-      </details>
+      </Disclosure>
+      </div>
+      <ActionBar>
+        <Button disabled={busy || !dirty || !config.n8nWebhookUrl || (!config.removeN8nSecret && !config.n8nSecret && (!config.hasN8nSecret || config.n8nWebhookUrl !== savedUrl))}
+          onClick={() => setConfirmSave(true)}><Check/>{busy ? 'Salvando…' : config.removeN8nSecret ? 'Remover token' : 'Salvar e verificar'}</Button>
+      </ActionBar>
+      <ConfirmAction open={confirmSave} onOpenChange={setConfirmSave} title={config.removeN8nSecret ? 'Remover token?' : 'Salvar integração?'} onConfirm={() => void act(save)}>
+        {agent?.isActive && 'Salvar pausa a assistente até você reativá-la. '}
+        {config.removeN8nSecret ? 'Será preciso informar outro token para conectar novamente.' : 'O n8n receberá dados de atendimento, contato e conhecimento da clínica. A verificação chama o fluxo em modo de teste. Confira se ele evita envios e reservas nesse modo.'}
+      </ConfirmAction>
       </div>}
-      {panel === 'preferences' && <section className="space-y-4 rounded-xl border bg-card p-5">
+      {panel === 'handoff' && <section className="space-y-4">
+        <h3 className="text-lg font-semibold">Encaminhamento para a equipe</h3>
+          <p className="text-sm text-muted-foreground">Pedidos para falar com uma pessoa são encaminhados automaticamente. Você pode adicionar outras frases que devem chamar a equipe.</p>
+          <label className="grid gap-2 text-sm font-medium">Frases adicionais
+            <textarea className="min-h-24 rounded-md border bg-background p-3" value={(config.handoffTerms ?? []).join('\n')} disabled={busy || dirty} placeholder="Uma frase por linha, como: quero falar com uma pessoa" onChange={e => editOperation('handoffTerms', e.target.value.split('\n'))} />
+          </label>
+
+        <ActionBar><Button disabled={busy || !operationDirty} onClick={() => void act(saveOperation)}>Salvar alterações</Button></ActionBar>
+      </section>}
+      {panel === 'preferences' && <section className="space-y-4">
         <h3 className="text-lg font-semibold">Preferências</h3>
         <label className="grid gap-2 text-sm font-medium">Nome da assistente
           <Input value={name} maxLength={120} disabled={busy} onChange={e => { setName(e.target.value); setOperationDirty(true) }} />
         </label>
-        <PreferenceSwitch label="Permitir que a assistente ofereça horários" checked={Boolean(config.bookingEnabled)}
-          disabled={busy} change={enabled => editOperation('bookingEnabled', enabled)} />
-        {config.bookingEnabled && <details className="rounded-lg border p-3">
+        <details className="rounded-lg border p-3">
           <summary className="cursor-pointer text-sm font-medium">Serviços que a assistente pode agendar</summary>
           <p className="my-2 text-sm text-muted-foreground">A disponibilidade de cada serviço vem da Agenda.</p>
           {!services ? <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
@@ -272,8 +350,8 @@ export default function N8nSettings() {
               {service.name}
             </label>
           }) : <p className="text-sm text-muted-foreground">Nenhum serviço ativo.</p>}
-        </details>}
-        <h4 className="pt-2 font-semibold">Depois do agendamento</h4>
+        </details>
+        {(config.contractVersion === "2.0" || remindersReady) && <h4 className="pt-2 font-semibold">Depois do agendamento</h4>}
         {!agent && <p className="text-sm text-muted-foreground">Conecte a assistente para editar as automações.</p>}
         {agent && <>
           {config.contractVersion === '2.0' && <>
@@ -284,17 +362,9 @@ export default function N8nSettings() {
             automationOptions.map(([key, label]) => <div key={key} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_auto]">
               <PreferenceSwitch label={label} checked={Boolean(config.appointmentFollowUp?.[key])} disabled={busy || dirty} change={checked => editOperation('appointmentFollowUp', { ...config.appointmentFollowUp, [key]: checked ? '09:00' : null })} />
               {config.appointmentFollowUp?.[key] && <Input aria-label={`Horário — ${label}`} className="min-h-11" type="time" value={config.appointmentFollowUp[key]} disabled={busy || dirty} onChange={e => editOperation('appointmentFollowUp', { ...config.appointmentFollowUp, [key]: e.target.value || null })} />}
-            </div>) : <p className="text-sm text-muted-foreground">A equipe técnica precisa preparar a conexão de lembretes para liberar os horários de envio.</p>}
-          <div className="space-y-2 rounded-lg border p-4">
-          <p className="text-sm font-medium">Encaminhar para minha equipe</p>
-          <p className="text-sm text-muted-foreground">Pedidos para falar com uma pessoa são encaminhados automaticamente. Você pode adicionar outras frases que devem chamar a equipe.</p>
-          <Button variant="outline" className="min-h-11" aria-expanded={showHandoffTerms} onClick={() => setShowHandoffTerms(!showHandoffTerms)}>{showHandoffTerms ? 'Fechar frases adicionais' : 'Editar frases adicionais'}</Button>
-          {showHandoffTerms && <label className="grid gap-2 text-sm font-medium">Frases adicionais
-            <textarea className="min-h-24 rounded-md border bg-background p-3" value={(config.handoffTerms ?? []).join('\n')} disabled={busy || dirty} placeholder="Uma frase por linha, como: quero falar com uma pessoa" onChange={e => editOperation('handoffTerms', e.target.value.split('\n'))} />
-          </label>}
-          </div>
+            </div>) : null}
         </>}
-        <Button disabled={busy || !operationDirty} onClick={() => void act(saveOperation)}>Salvar preferências</Button>
+        <ActionBar><Button disabled={busy || !operationDirty} onClick={() => void act(saveOperation)}>Salvar preferências</Button></ActionBar>
       </section>}
     </>}
   </div>

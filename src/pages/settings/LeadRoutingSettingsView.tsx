@@ -1,3 +1,4 @@
+import { ActionBar } from '@/components/ui/workspace';
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -77,20 +78,10 @@ export function LeadRoutingSettingsView() {
 
   return (
     <div className="w-full max-w-5xl animate-in fade-in duration-500 pb-12 space-y-8">
-      <div>
-        <h2 className="text-[1.1rem] font-bold text-slate-800 tracking-tight flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#F97316]">route</span>
-          Roteamento de Leads
-        </h2>
-        <p className="text-sm text-slate-500 mt-1">
-          Configure como os novos leads serão distribuídos automaticamente para a sua equipe de vendas (SDRs).
-        </p>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6 shadow-sm">
+      <div className="space-y-5">
         <div className="space-y-3 max-w-md">
           <label className="text-xs font-bold text-slate-700 uppercase tracking-widest">
-            Estratégia de Distribuição
+            Distribuição de leads
           </label>
           <Select value={leadRoutingMode} onValueChange={value => setLeadRoutingMode(value as LeadRoutingMode)} disabled={saving}>
             <SelectTrigger className="h-12 bg-slate-50 border-slate-200 focus:ring-[#F97316]/20">
@@ -109,29 +100,11 @@ export function LeadRoutingSettingsView() {
           </Select>
         </div>
 
-        <div className="pt-2">
-          <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mb-3">Como funciona cada estratégia?</h4>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className={`p-4 rounded-xl border transition-all ${leadRoutingMode === 'manual' ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-100'}`}>
-              <p className={`text-sm font-bold ${leadRoutingMode === 'manual' ? 'text-orange-700' : 'text-slate-700'}`}>Atribuição Manual</p>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                Os leads entrarão sem atribuição. Você deverá escolher o SDR responsável manualmente no dossiê de cada lead.
-              </p>
-            </div>
-            <div className={`p-4 rounded-xl border transition-all ${leadRoutingMode === 'automatic_equal' ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-100'}`}>
-              <p className={`text-sm font-bold ${leadRoutingMode === 'automatic_equal' ? 'text-orange-700' : 'text-slate-700'}`}>Atribuição Igualitária</p>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                O sistema dividirá os novos leads de forma igual e aleatória entre todos os usuários que possuem a permissão de SDR ativa.
-              </p>
-            </div>
-            <div className={`p-4 rounded-xl border transition-all ${leadRoutingMode === 'semi_automatic' ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-100'}`}>
-              <p className={`text-sm font-bold ${leadRoutingMode === 'semi_automatic' ? 'text-orange-700' : 'text-slate-700'}`}>Atribuição Semi-Automática</p>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                Cada SDR recebe a porcentagem definida. A parte restante fica sem responsável.
-              </p>
-            </div>
-          </div>
-        </div>
+        <p className="text-sm text-muted-foreground" role="status">
+          {leadRoutingMode === 'manual' ? 'A equipe escolhe quem atende cada novo lead.' :
+            leadRoutingMode === 'automatic_equal' ? 'Os novos leads são divididos igualmente entre os SDRs ativos.' :
+            'Defina a porcentagem de leads de cada SDR.'}
+        </p>
 
         {leadRoutingMode === 'semi_automatic' && (
           <div className="pt-6 animate-in fade-in slide-in-from-top-4 duration-300">
@@ -182,15 +155,15 @@ export function LeadRoutingSettingsView() {
           </div>
         )}
 
-        <div className="pt-4 border-t border-slate-100 flex justify-end">
+        <ActionBar>
           <Button 
             disabled={saving || (leadRoutingMode === 'semi_automatic' && totalPercentage > 100)} 
             onClick={handleSave}
-            className="h-11 px-8 bg-[#F97316] hover:bg-orange-600 text-white font-bold rounded-xl shadow-[0_8px_20px_-6px_rgba(249,115,22,0.3)] transition-all hover:-translate-y-0.5"
+            className="px-6"
           >
             {saving ? 'Salvando...' : 'Salvar Alterações'}
           </Button>
-        </div>
+        </ActionBar>
       </div>
     </div>
   );

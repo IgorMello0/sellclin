@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -250,7 +251,7 @@ export default function WhatsAppTemplates() {
             <ShieldCheck className="h-4 w-4" />
             WhatsApp Oficial
           </div>
-          <h1 className="text-3xl font-bold text-slate-950">Templates de mensagem</h1>
+          <PageTitle>Templates de mensagem</PageTitle>
           <p className="mt-1 text-sm text-slate-600">Acompanhe a revisão da Meta e gerencie mensagens para contatos fora da janela de 24 horas.</p>
         </div>
         <div className="flex flex-wrap gap-2">

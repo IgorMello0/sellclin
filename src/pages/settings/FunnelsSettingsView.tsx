@@ -309,9 +309,7 @@ export default function FunnelsSettingsView({ name }: { name?: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-border pb-4">
-        <p className="min-w-0 flex-[1_1_17rem] text-sm text-muted-foreground">
-          Use as setas para mudar a ordem dos funis. Abra um funil para editar suas etapas.
-        </p>
+
         <div className="ml-auto grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
           <DuplicateFunnelsButton onSaved={loadFunnels} />
           <Button
@@ -320,8 +318,7 @@ export default function FunnelsSettingsView({ name }: { name?: string }) {
               setExpandedFunnel(null);
             }}
             size="sm"
-            variant="secondary"
-            className="h-10 px-3"
+            className="min-h-11 px-3"
           >
             <Plus className="h-4 w-4" /> Novo funil
           </Button>

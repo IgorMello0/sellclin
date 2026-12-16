@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { contactDisplay } from '@/lib/contact-display';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -868,8 +869,8 @@ export default function Tasks() {
   return (
     <div className="space-y-5 pb-10">
       <header className="flex items-center justify-between gap-4">
-        <h1 className="font-headline text-2xl font-bold tracking-tight text-primary sm:text-3xl">Tarefas</h1>
-        <Button variant="secondary" className="gap-2" onClick={() => handleOpenForm()}>
+        <PageTitle>Tarefas</PageTitle>
+        <Button className="min-h-11 gap-2" onClick={() => handleOpenForm()}>
           <Plus className="size-4" />
           Nova tarefa
         </Button>

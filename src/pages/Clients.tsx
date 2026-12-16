@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { contactDisplay } from '@/lib/contact-display';
 import { loadAllPages } from '@/lib/funnel';
 import { useState, useEffect, useRef } from 'react';
@@ -325,10 +326,9 @@ const Clients = () => {
   return (
     <div className="space-y-8 pb-10 min-h-screen animate-in fade-in zoom-in-95 duration-500">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-3xl font-extrabold text-primary font-headline tracking-tight">Pacientes</h2>
-          <p className="text-on-surface-variant text-xs sm:text-sm mt-1">Gerencie sua base de pacientes e históricos clínicos.</p>
+          <PageTitle>Pacientes</PageTitle>
         </div>
         
         <div className="flex items-center gap-2 sm:gap-4">
@@ -337,8 +337,7 @@ const Clients = () => {
               <Button 
                 onClick={() => handleOpenDialog()} 
                 size="xl"
-                variant="secondary"
-                className="h-10 sm:h-12 px-3 sm:px-6 font-bold gap-1 sm:gap-2 shadow-lg shadow-secondary/20 rounded-xl transition-all hover:-translate-y-0.5 text-sm"
+                className="min-h-11 px-4 font-semibold"
               >
                 <span className="material-symbols-outlined text-lg">person_add</span>
                 <span className="hidden sm:inline">Novo Paciente</span>

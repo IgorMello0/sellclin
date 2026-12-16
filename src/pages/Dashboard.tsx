@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -142,7 +143,7 @@ const Dashboard = () => {
       <div className="flex flex-col gap-4 sm:gap-6 relative z-30">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl sm:text-3xl font-extrabold text-primary font-headline tracking-tight">Dashboard de Vendas</h2>
+            <PageTitle>Dashboard de Vendas</PageTitle>
             <p className="text-on-surface-variant text-xs sm:text-sm mt-1">
               {hasMultipleClinics && activeCompany
                 ? `Dados da clínica: ${activeCompany.name}`

@@ -1,3 +1,4 @@
+import { PageTitle, StatusPill, Disclosure } from '@/components/ui/workspace';
 import { ContactSync } from '@/components/ContactSync';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -557,31 +558,22 @@ const Integrations = () => {
         key={option.id}
         type="button"
         onClick={() => option.available ? setSelectedIntegration(option.id) : showComingSoon(option.title)}
-        className="group flex min-h-40 w-full flex-col justify-between rounded-lg border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="group flex min-h-32 w-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         <div className="flex w-full items-start justify-between gap-4">
           <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
             {option.logo}
           </div>
-          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${
-            needsAttention
-              ? 'bg-red-50 text-red-700'
-              : connected
-              ? 'bg-emerald-50 text-emerald-700'
-              : option.available
-                ? isWhatsApp ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'
-                : 'bg-slate-100 text-slate-400'
-          }`}>
-            {connected && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
+          <StatusPill tone={needsAttention ? 'warning' : connected ? 'success' : 'neutral'}>
             {needsAttention ? 'Precisa de atenção' : connected ? 'Conectado' : option.status}
-          </span>
+          </StatusPill>
         </div>
-        <div className="mt-5 w-full">
+        <div className="mt-3 w-full">
           <div className="mt-1 flex items-center justify-between gap-3">
-            <h3 className="text-base font-black text-slate-950">{option.title}</h3>
+            <h3 className="text-base font-semibold text-primary">{option.title}</h3>
             <ArrowRight size={17} className="shrink-0 text-slate-300 transition group-hover:translate-x-1 group-hover:text-orange-500" />
           </div>
-          <p className="mt-2 text-sm font-medium leading-relaxed text-slate-500">{option.description}</p>
+
         </div>
       </button>
     );
@@ -605,10 +597,7 @@ const Integrations = () => {
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-col gap-3 border-b border-slate-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="mt-1 text-2xl font-black text-slate-950 sm:text-3xl">Integrações</h1>
-            <p className="mt-1 max-w-2xl text-sm font-medium text-slate-500">
-              Conecte os canais usados pela clínica.
-            </p>
+            <PageTitle>Integrações</PageTitle>
           </div>
           {canUseWhatsApp && !selectedOption && <Button variant="outline" onClick={() => navigate('/conversas')} className="w-full sm:w-auto">
             <MessagesSquare size={16} className="mr-2" />
@@ -623,7 +612,7 @@ const Integrations = () => {
             <div className="mb-3 flex items-center gap-2">
               <MessageCircle size={18} className="text-emerald-600" />
               <div>
-                <h2 className="text-base font-black text-slate-950">WhatsApp</h2>
+                <h2 className="text-base font-semibold text-primary">WhatsApp</h2>
                 <p className="text-xs font-medium text-slate-500">Escolha uma forma de conexão.</p>
               </div>
             </div>
@@ -636,7 +625,7 @@ const Integrations = () => {
             <div className="mb-3 flex items-center gap-2">
               <Link2 size={18} className="text-blue-600" />
               <div>
-                <h2 className="text-base font-black text-slate-950">Outros canais</h2>
+                <h2 className="text-base font-semibold text-primary">Outros canais</h2>
                 <p className="text-xs font-medium text-slate-500">Conecte a agenda da clínica.</p>
               </div>
             </div>
@@ -667,18 +656,14 @@ const Integrations = () => {
                 </div>
                 <div className="min-w-0">
                   <CardTitle className="mt-0.5 break-words text-xl">{selectedOption.title}</CardTitle>
-                  <CardDescription className="break-words">{selectedOption.description}</CardDescription>
+
                 </div>
               </div>
-              <span className={`inline-flex w-fit items-center gap-2 rounded-full px-3 py-1.5 text-xs font-black ${
-                selectedOption.id === 'whatsappCoexistence' && (needsMetaRepair || metaStatusError)
-                  ? 'bg-amber-50 text-amber-800'
-                  : isIntegrationConnected(selectedOption.id) ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-              }`}>
-                <span className={`h-2 w-2 rounded-full ${isIntegrationConnected(selectedOption.id) ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+              <StatusPill tone={selectedOption.id === 'whatsappCoexistence' && (needsMetaRepair || metaStatusError)
+                ? 'warning' : isIntegrationConnected(selectedOption.id) ? 'success' : 'neutral'}>
                 {selectedOption.id === 'whatsappCoexistence' && (needsMetaRepair || metaStatusError) ? 'Precisa de atenção' :
                   selectedOption.id === 'whatsappCoexistence' && !metaStatus ? 'Consultando' : isIntegrationConnected(selectedOption.id) ? 'Conectado' : 'Não conectado'}
-              </span>
+              </StatusPill>
             </div>
           </CardHeader>
           <CardContent className="p-4 sm:p-5">
@@ -697,7 +682,7 @@ const Integrations = () => {
                         <Cloud size={20} />
                       </div>
                       <div>
-                        <p className="font-black text-slate-950">Conectar um número exclusivo</p>
+                        <p className="font-semibold text-primary">Conectar um número exclusivo</p>
                         <p className="mt-1 max-w-xl text-sm font-medium text-slate-600">
                           Use o cadastro da Meta para vincular um número dedicado à API Oficial.
                         </p>
@@ -822,7 +807,7 @@ const Integrations = () => {
                   <Button variant="outline" onClick={() => void refreshMetaStatus()}>Tentar novamente</Button>
                 </div> : !metaStatus ? <p role="status" className="text-sm text-slate-600">Consultando conexão…</p> : metaStatus.connected ? (
                   <>
-                    {metaStatus.displayPhoneNumber && <p className="text-sm text-slate-700">{metaStatus.displayPhoneNumber}</p>}
+                    {metaStatus.displayPhoneNumber && <p className="text-lg font-semibold text-primary">{metaStatus.displayPhoneNumber}</p>}
                     {localStorage.getItem("userType") === "professional" && metaStatus.officialMode === "coexistence" && <ContactSync key={metaStatus.phoneNumberId} />}
                     {needsMetaRepair && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                       <p>Revise o recebimento para que as mensagens apareçam no SellClin.</p>
@@ -878,7 +863,7 @@ const Integrations = () => {
                     <div className="flex items-center gap-3 rounded-lg border border-emerald-100 bg-emerald-50 p-5">
                       <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" />
                       <div>
-                        <p className="font-black text-slate-950">WhatsApp conectado</p>
+                        <p className="font-semibold text-primary">WhatsApp conectado</p>
                         <p className="mt-1 text-sm font-medium text-slate-600">{uazapiStatus.profileName || uazapiStatus.owner || 'Conexão ativa para esta clínica'}</p>
                       </div>
                     </div>
@@ -908,7 +893,7 @@ const Integrations = () => {
                     <div className="flex items-start gap-3">
                       <QrCode className="mt-0.5 h-5 w-5 text-emerald-600" />
                       <div>
-                        <p className="font-black text-slate-950">Conectar com QR Code</p>
+                        <p className="font-semibold text-primary">Conectar com QR Code</p>
                         <p className="mt-1 text-sm font-medium text-slate-600">
                           Abra WhatsApp no celular, acesse Aparelhos conectados e escaneie o codigo.
                         </p>
@@ -921,7 +906,7 @@ const Integrations = () => {
                       ) : uazapiStatus?.connected ? (
                         <div className="text-center">
                           <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
-                          <p className="mt-3 font-black text-slate-950">WhatsApp conectado</p>
+                          <p className="mt-3 font-semibold text-primary">WhatsApp conectado</p>
                           <p className="mt-1 text-sm text-slate-500">{uazapiStatus.profileName || uazapiStatus.owner || 'Conexão ativa'}</p>
                         </div>
                       ) : (
@@ -948,7 +933,7 @@ const Integrations = () => {
 
                   {!uazapiStatus?.connected && uazapiMethod === 'pairing' && (
                     <div className="rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
-                      <p className="font-black text-slate-950">Conectar sem QR Code</p>
+                      <p className="font-semibold text-primary">Conectar sem QR Code</p>
                       <p className="mt-1 text-sm font-medium text-slate-500">
                         Informe o telefone com DDI e DDD para gerar um codigo de pareamento.
                       </p>
@@ -1006,12 +991,12 @@ const Integrations = () => {
             )}
 
             {selectedIntegration === 'googleCalendar' && (
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_250px]">
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
+                <div className="min-w-0">
                   <div className="flex items-start gap-3">
                     <CalendarDays className="mt-0.5 text-blue-600" size={22} />
                     <div className="min-w-0">
-                      <p className="font-black text-slate-950">Google Calendar</p>
+
                       {googleCalendarStatus?.status === 'connected' ? (
                         <>
                           <p className="mt-2 text-sm font-medium text-emerald-700">Conta conectada</p>
@@ -1019,8 +1004,8 @@ const Integrations = () => {
                         </>
                       ) : googleCalendarStatus?.status === 'error' ? (
                         <>
-                          <p className="mt-2 text-sm font-medium text-red-700">Conexao precisa de atencao</p>
-                          <p className="mt-1 text-sm leading-relaxed text-red-700">{googleCalendarStatus.lastError || 'O Google recusou a ultima sincronizacao.'}</p>
+                          <p className="mt-2 text-sm font-medium text-red-700">Conexão precisa de atenção</p>
+                          <p className="mt-1 text-sm leading-relaxed text-red-700">{googleCalendarStatus.lastError || 'O Google recusou a última sincronização.'}</p>
                         </>
                       ) : (
                         <>
@@ -1031,22 +1016,22 @@ const Integrations = () => {
                           </Button>
                         </>
                       )}
-                      <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                        A importação traz os eventos com horário para a agenda do titular. O envio e a importação consideram os agendamentos de hoje em diante.{' '}
-                        <Link to="/politica-de-privacidade" className="font-medium underline">Política de Privacidade</Link>
-                      </p>
+                      <Disclosure label="O que é sincronizado?">
+                        Importamos os eventos com horário para a agenda do titular. O envio e a importação começam na data de hoje.
+                      </Disclosure>
+                      <Link to="/politica-de-privacidade" className="text-sm underline">Política de Privacidade</Link>
                     </div>
                   </div>
                 </div>
 
                 <div className="space-y-3">
                   <div className="rounded-lg border border-slate-200 bg-white p-4">
-                    <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">Último envio</p>
-                    <p className="mt-2 text-sm font-black text-slate-950">
+                    <p className="text-sm text-muted-foreground">Último envio</p>
+                    <p className="mt-2 text-sm font-semibold text-primary">
                       {googleCalendarStatus?.lastSyncAt ? new Date(googleCalendarStatus.lastSyncAt).toLocaleString('pt-BR') : 'Nenhum envio realizado'}
                     </p>
-                    <p className="mt-3 text-xs font-black uppercase tracking-[0.2em] text-slate-400">Envios pendentes</p>
-                    <p className="mt-1 text-sm font-black text-slate-950">{googleCalendarStatus?.pendingCount || 0}</p>
+                    <p className="mt-3 text-sm text-muted-foreground">Envios pendentes</p>
+                    <p className="mt-1 text-sm font-semibold text-primary">{googleCalendarStatus?.pendingCount || 0}</p>
                   </div>
 
                   <Button variant="outline" onClick={() => void loadGoogleCalendarStatus()} disabled={!!workingKey} className="w-full font-bold">

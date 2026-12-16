@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { contactDisplay } from '@/lib/contact-display';
 import { useClinicMode } from '@/contexts/ClinicMode'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -941,7 +942,7 @@ const Conversations = () => {
     <div className="flex h-full min-h-0 flex-col bg-white">
       <header className="flex flex-shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
         <div>
-          <h1 className="text-lg font-extrabold text-slate-950">Conversas</h1>
+          <PageTitle compact>Conversas</PageTitle>
           {loadError && <p className="mt-1 text-xs font-semibold text-red-600">{loadError}</p>}
         </div>
         <div className="hidden items-center gap-8 md:flex">

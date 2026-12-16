@@ -1,3 +1,4 @@
+import { PageTitle } from '@/components/ui/workspace';
 import { contactDisplay } from '@/lib/contact-display';
 import { loadAllPages } from '@/lib/funnel';
 import { useState, useEffect, useRef } from 'react';
@@ -228,8 +229,7 @@ const Appointments = () => {
       {/* ── Header ── */}
       <div className="flex flex-col gap-4 sm:gap-6 relative z-10">
         <div>
-          <h2 className="text-xl sm:text-3xl font-extrabold text-primary font-headline tracking-tight">Agendamentos</h2>
-          <p className="text-on-surface-variant text-xs sm:text-sm mt-1">Gerencie seus compromissos e horários</p>
+          <PageTitle>Agendamentos</PageTitle>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {professionalsList.length > 1 && (
@@ -252,7 +252,7 @@ const Appointments = () => {
           {agendaOwner?.id === professional?.companyId && agendaOwner?.ownerId === Number(professional?.id) &&
             localStorage.getItem('userType') === 'professional' &&
             <AgendaRulesDialog key={professional?.companyId} businessHours={businessHours} />}
-          <Button disabled={!hasPermission('agendamentos', 'criarAgendamentos')} variant="secondary" size="xl" onClick={() => { setRescheduleTarget(null); setOpenModal(true); }} className="shadow-lg shadow-secondary/20 h-9 sm:h-auto text-xs sm:text-sm">
+          <Button disabled={!hasPermission('agendamentos', 'criarAgendamentos')} size="xl" onClick={() => { setRescheduleTarget(null); setOpenModal(true); }} className="min-h-11 text-sm font-semibold">
             <span className="material-symbols-outlined text-base sm:text-lg">add</span>
             <span className="hidden sm:inline">Novo Agendamento</span>
             <span className="sm:hidden">Novo</span>
